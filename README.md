@@ -5,7 +5,7 @@
 1. **浅色主题不刺眼**：默认“雾纸”主题使用暖灰背景，不使用大面积纯白；另有“暖砂”和“深岩”深色主题。
 2. **内存占用更低**：原生 .NET 9 / WPF 外壳，不运行 JVM，也不采用 Electron；所有终端标签共享一个 WebView2 渲染进程，并启用轻量单进程渲染模式。
 
-> 当前版本：`v0.1.27`，Windows 10/11 x64。
+> 当前版本：`v0.1.28`，Windows 10/11 x64。
 
 ![MistShell 浅色主题](docs/screenshot-light.png)
 
@@ -37,11 +37,12 @@
 ### SFTP
 
 - 远程目录浏览、上一级、路径直达、刷新
+- 文件列表支持点击“大小”“修改时间”表头排序，再次点击切换升序/降序
 - 上传：支持文件多选、文件夹递归上传、拖拽上传，完成后自动刷新远端目录
 - 下载：支持 `Ctrl` / `Shift` 多选文件，支持文件夹递归下载到指定目录
 - 传输队列、进度、状态、取消、清除已完成
 - 新建文件夹、重命名、多选删除、修改八进制权限
-- 双击文本文件打开远程编辑器，`Ctrl+S` 直接保存回服务器
+- 双击文本文件打开远程编辑器，`Ctrl+S` 直接保存回服务器；支持 `Ctrl+F` 搜索并高亮匹配内容
 - SFTP 连接与会话分开，终端和文件管理互不阻塞
 
 ### 服务器监控
@@ -66,7 +67,7 @@
 
 ## 快速开始
 
-1. 解压 `MistShell-0.1.27-win-x64.zip`。
+1. 解压 `MistShell-0.1.28-win-x64.zip`。
 2. 运行 `MistShell.exe`。
 3. 点击“新建连接”，填写主机、端口、用户名和密码/私钥。
 4. 双击左侧服务器，或点击条目右侧的箭头即可连接。
@@ -186,6 +187,7 @@ MistShell 会递归读取 `*_connect_config.json` 中的名称、主机、端口
 | `Ctrl+Shift+A` | 全选终端内容 |
 | `Ctrl+Shift+L` | 清屏 |
 | `Ctrl+Shift+F` | 搜索终端内容；`Enter` / `Shift+Enter` 跳转，`Esc` 关闭 |
+| `Ctrl+F` | 远程文件编辑窗口：搜索内容 |
 | 鼠标右键 | 复制、粘贴、全选、搜索、清屏菜单 |
 | 双击文件 | 下载 |
 | 双击目录 | 进入目录 |
@@ -254,7 +256,7 @@ dotnet run --project tools\SmokeTests\SmokeTests.csproj -c Release
 dotnet publish src\MistShell\MistShell.csproj `
   -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=false -p:DebugType=None `
-  -o dist\MistShell-0.1.27-win-x64
+  -o dist\MistShell-0.1.28-win-x64
 ```
 
 xUnit 测试在 `tests\MistShell.Tests`：
@@ -262,6 +264,8 @@ xUnit 测试在 `tests\MistShell.Tests`：
 ```powershell
 dotnet test tests\MistShell.Tests\MistShell.Tests.csproj -c Release
 ```
+
+源码运行：在仓库根目录执行 `run-mistshell.cmd`，它会启动仓库内的 Release 构建并使用仓库本地的 `data` 目录；开始菜单的 MistShell 快捷方式也指向该脚本。
 
 > 个别受限的 Windows 沙箱环境会拒绝 VSTest 的 testhost 进程句柄；此时可以先运行 `tools\SmokeTests`，或在普通桌面环境运行 xUnit。
 

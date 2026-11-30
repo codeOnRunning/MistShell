@@ -683,6 +683,18 @@ public partial class MainWindow : Window
         }
     }
 
+    private void SftpSizeHeader_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (_viewModel.SelectedSession is { } session) session.Sftp.SortBySize();
+        e.Handled = true;
+    }
+
+    private void SftpModifiedHeader_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (_viewModel.SelectedSession is { } session) session.Sftp.SortByModified();
+        e.Handled = true;
+    }
+
     private async void SftpRefresh_Click(object sender, RoutedEventArgs e)
     {
         if (_viewModel.SelectedSession is not { } session) return;

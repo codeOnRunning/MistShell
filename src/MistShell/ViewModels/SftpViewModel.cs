@@ -23,6 +23,16 @@ public sealed class SftpViewModel : ObservableObject, IDisposable
     private string? _errorMessage;
     private SftpFileItem? _selectedItem;
     private int _disposed;
+    private readonly List<SftpFileItem> _allItems = new();
+    private SftpSortColumn _sortColumn = SftpSortColumn.Name;
+    private bool _sortAscending = true;
+
+    private enum SftpSortColumn
+    {
+        Name,
+        Size,
+        Modified
+    }
 
     public ObservableCollection<SftpFileItem> Files { get; } = new();
     public ObservableCollection<TransferItem> Transfers { get; } = new();
@@ -65,6 +75,14 @@ public sealed class SftpViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _selectedItem, value);
     }
 
+    public string SizeHeaderText => _sortColumn == SftpSortColumn.Size
+        ? "大小 " + (_sortAscending ? "▲" : "▼")
+        : "大小";
+
+    public string ModifiedHeaderText => _sortColumn == SftpSortColumn.Modified
+        ? "修改时间 " + (_sortAscending ? "▲" : "▼")
+        : "修改时间";
+
     public void Attach(SshSession session) => _session = session;
 
     public void Reset()
@@ -72,7 +90,11 @@ public sealed class SftpViewModel : ObservableObject, IDisposable
         try { _client?.Dispose(); } catch { }
         _client = null;
         IsConnected = false;
+        _allItems.Clear();
         Files.Clear();
+        _sortColumn = SftpSortColumn.Name;
+        _sortAscending = true;
+        OnPropertiesChanged(nameof(SizeHeaderText), nameof(ModifiedHeaderText));
         Transfers.Clear();
         StatusText = "SFTP 尚未连接";
         CurrentPath = "/";
@@ -153,17 +175,13 @@ public sealed class SftpViewModel : ObservableObject, IDisposable
         try
         {
             var entries = await Task.Run(() => _client.ListDirectory(path).ToList(), cancellationToken);
-            var list = entries
+            _allItems.Clear();
+            _allItems.AddRange(entries
                 .Where(f => f.Name is not "." and not "..")
-                .Select(f => SftpFileItem.From(f, path))
-                .OrderByDescending(f => f.IsDirectory)
-                .ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            Files.Clear();
-            foreach (var item in list) Files.Add(item);
+                .Select(f => SftpFileItem.From(f, path)));
+            ApplySort();
             CurrentPath = path;
-            StatusText = $"{list.Count} 个项目";
+            StatusText = $"{_allItems.Count} 个项目";
         }
         catch (SftpPermissionDeniedException ex)
         {
@@ -175,6 +193,56 @@ public sealed class SftpViewModel : ObservableObject, IDisposable
             _operationGate.Release();
         }
     }
+
+    public void SortBySize()
+    {
+        if (_sortColumn == SftpSortColumn.Size)
+            _sortAscending = !_sortAscending;
+        else
+        {
+            _sortColumn = SftpSortColumn.Size;
+            _sortAscending = false;
+        }
+        ApplySort();
+    }
+
+    public void SortByModified()
+    {
+        if (_sortColumn == SftpSortColumn.Modified)
+            _sortAscending = !_sortAscending;
+        else
+        {
+            _sortColumn = SftpSortColumn.Modified;
+            _sortAscending = true;
+        }
+        ApplySort();
+    }
+
+    private void ApplySort()
+    {
+        var selected = SelectedItem;
+        var directories = SortGroup(_allItems.Where(f => f.IsDirectory));
+        var files = SortGroup(_allItems.Where(f => !f.IsDirectory));
+        var ordered = directories.Concat(files).ToList();
+
+        Files.Clear();
+        foreach (var item in ordered) Files.Add(item);
+        SelectedItem = selected is not null && ordered.Contains(selected) ? selected : null;
+        OnPropertiesChanged(nameof(SizeHeaderText), nameof(ModifiedHeaderText));
+    }
+
+    private IEnumerable<SftpFileItem> SortGroup(IEnumerable<SftpFileItem> items) => _sortColumn switch
+    {
+        SftpSortColumn.Size when _sortAscending =>
+            items.OrderBy(f => f.Size).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase),
+        SftpSortColumn.Size =>
+            items.OrderByDescending(f => f.Size).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase),
+        SftpSortColumn.Modified when _sortAscending =>
+            items.OrderBy(f => f.Modified).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase),
+        SftpSortColumn.Modified =>
+            items.OrderByDescending(f => f.Modified).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase),
+        _ => items.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
+    };
 
     public async Task CreateFolderAsync(string name)
     {

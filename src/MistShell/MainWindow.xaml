@@ -586,10 +586,16 @@
                                             <ColumnDefinition Width="64" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="名称" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="2" Text="大小" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"
-                                                   HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="3" Text="修改时间" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"
-                                                   HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="2" Text="{Binding SelectedSession.Sftp.SizeHeaderText}"
+                                                   FontSize="10" Foreground="{DynamicResource TextMutedBrush}"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                   Cursor="Hand" ToolTip="点击按大小排序，再次点击切换升序/降序"
+                                                   MouseLeftButtonUp="SftpSizeHeader_Click" />
+                                        <TextBlock Grid.Column="3" Text="{Binding SelectedSession.Sftp.ModifiedHeaderText}"
+                                                   FontSize="10" Foreground="{DynamicResource TextMutedBrush}"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                   Cursor="Hand" ToolTip="点击按修改时间排序，再次点击切换升序/降序"
+                                                   MouseLeftButtonUp="SftpModifiedHeader_Click" />
                                     </Grid>
                                     <ListBox Grid.Row="1" x:Name="SftpList" ItemsSource="{Binding SelectedSession.Sftp.Files}"
                                              SelectedItem="{Binding SelectedSession.Sftp.SelectedItem}"
