@@ -1,6 +1,8 @@
 using System.IO;
+using System.Windows;
 using MistShell.Models;
 using MistShell.Services;
+using MistShell.ViewModels;
 
 var failures = new List<string>();
 void Check(string name, Action action)
@@ -80,6 +82,54 @@ Check("Settings JSON", () =>
     var json = System.Text.Json.JsonSerializer.Serialize(new AppSettings(), JsonStore.Options);
     if (json.Contains("Infinity", StringComparison.Ordinal)) throw new Exception("infinity");
     if (!json.Contains("Mist", StringComparison.Ordinal)) throw new Exception("theme");
+});
+
+Check("MainViewModel group and privacy operations", () =>
+{
+    var root = Path.Combine(Path.GetTempPath(), "mistshell-vm-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(root);
+    Environment.SetEnvironmentVariable("MISTSHELL_HOME", root);
+    Exception? failure = null;
+    var thread = new Thread(() =>
+    {
+        try
+        {
+            var app = new Application();
+            var source = new[]
+            {
+                new ConnectionProfile { Id = "p1", Name = "生产机", Group = "生产", Host = "10.0.0.1", SortOrder = 0 },
+                new ConnectionProfile { Id = "p2", Name = "测试机", Group = "测试", Host = "10.0.0.2", SortOrder = 0 }
+            };
+            JsonStore.Save(AppPaths.ConnectionsFile, source.ToList());
+            using var vm = new MainViewModel();
+            if (vm.Groups.Count != 2) throw new Exception("initial groups=" + vm.Groups.Count);
+            if (!vm.TryCreateGroup("空分组", out var error)) throw new Exception(error);
+            var empty = vm.Groups.Single(group => group.Name == "空分组");
+            if (empty.Count != 0) throw new Exception("empty group has servers");
+            var first = vm.Connections.Single(profile => profile.Name == "生产机");
+            vm.MoveConnections(new[] { first }, empty, null, false);
+            if (first.Group != "空分组") throw new Exception("move failed");
+            if (!vm.TryRenameGroup(empty, "改名分组", out error)) throw new Exception(error);
+            if (first.Group != "改名分组") throw new Exception("rename failed");
+            vm.IsPrivacyMode = true;
+            if (!first.DisplayName.StartsWith("服务器 ", StringComparison.Ordinal)) throw new Exception("privacy name");
+            if (first.DisplayEndpoint != "***.***.***.***:****") throw new Exception("privacy endpoint");
+            vm.IsPrivacyMode = false;
+            vm.DeleteGroup(empty);
+            if (first.Group != "默认") throw new Exception("delete group did not move server: " + first.Group);
+            if (vm.Groups.Any(group => group.Name == "改名分组")) throw new Exception("group not deleted");
+            app.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+        }
+    });
+    thread.SetApartmentState(ApartmentState.STA);
+    thread.Start();
+    thread.Join();
+    try { Directory.Delete(root, true); } catch { }
+    if (failure is not null) throw failure;
 });
 
 Console.WriteLine();

@@ -24,6 +24,16 @@ public partial class MainWindow : Window
     private ConnectionProfile? _contextProfile;
     private SessionViewModel? _lastActiveSession;
     private bool _disposed;
+    private const string ConnectionDragFormat = "MistShell.ConnectionProfiles";
+    private const string GroupDragFormat = "MistShell.ConnectionGroup";
+    private Point _connectionDragStart;
+    private ConnectionProfile? _connectionDragProfile;
+    private bool _connectionDragArmed;
+    private Point _groupDragStart;
+    private SidebarGroupItem? _groupDragItem;
+    private bool _groupDragArmed;
+    private SidebarGroupItem? _dragHighlightGroup;
+    private SidebarConnectionItem? _dragHighlightConnection;
 
     public MainWindow()
     {
@@ -54,6 +64,7 @@ public partial class MainWindow : Window
         Closing += MainWindow_Closing;
         Closed += MainWindow_Closed;
         SourceInitialized += MainWindow_SourceInitialized;
+        PreviewKeyDown += MainWindow_PreviewKeyDown;
         StateChanged += (_, _) => UpdateMaximizeButton();
 
         TerminalView.SetScrollback(_viewModel.Settings.EffectiveScrollback);
@@ -267,7 +278,7 @@ public partial class MainWindow : Window
         }
 
         TerminalView.ActivateSession(session.Id);
-        _viewModel.SetStatus(session.IsConnected ? $"已连接 {session.Title}" : session.StatusDetail);
+        _viewModel.SetStatus(session.IsConnected ? $"已连接 {session.DisplayTitle}" : session.StatusDetail);
         _ = UpdateMonitorVisibilityAsync();
         if (_viewModel.IsDockOpen && _viewModel.DockIndex == 0 && session.IsConnected && !session.Sftp.IsConnected)
             _ = LoadSftpAsync(session);
@@ -347,7 +358,7 @@ public partial class MainWindow : Window
             var (cols, rows) = await TerminalView.CreateSessionAsync(session.Id);
             await session.ConnectAsync(cols, rows);
             await _viewModel.SaveConnectionsAsync();
-            _viewModel.SetStatus($"已连接 {profile.Name}");
+            _viewModel.SetStatus($"已连接 {profile.DisplayName}");
             if (_viewModel.IsDockOpen && _viewModel.DockIndex == 1)
                 await session.SetMonitorVisibleAsync(true);
             TerminalView.FocusTerminal();
@@ -368,8 +379,28 @@ public partial class MainWindow : Window
 
     private async void ConnectionList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (_viewModel.SelectedConnection is { } profile)
-            await OpenConnectionAsync(profile);
+        var item = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
+        if (item?.DataContext is SidebarConnectionItem connection)
+            await OpenConnectionAsync(connection.Profile);
+    }
+
+    private void ConnectionList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ConnectionList.SelectedItem is SidebarGroupItem)
+        {
+            var selectedGroups = ConnectionList.SelectedItems.OfType<SidebarGroupItem>().ToList();
+            foreach (var group in selectedGroups) ConnectionList.SelectedItems.Remove(group);
+            _viewModel.SelectedConnection = ConnectionList.SelectedItems
+                .OfType<SidebarConnectionItem>()
+                .Select(item => item.Profile)
+                .LastOrDefault();
+            return;
+        }
+
+        _viewModel.SelectedConnection = ConnectionList.SelectedItems
+            .OfType<SidebarConnectionItem>()
+            .Select(item => item.Profile)
+            .LastOrDefault();
     }
 
     private async void ConnectConnection_Click(object sender, RoutedEventArgs e)
@@ -381,6 +412,15 @@ public partial class MainWindow : Window
 
     private async void ConnectionList_KeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            ConnectionList.SelectedItems.Clear();
+            foreach (var item in ConnectionList.Items.OfType<SidebarConnectionItem>())
+                ConnectionList.SelectedItems.Add(item);
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key != Key.Enter || _viewModel.SelectedConnection is not { } profile) return;
         e.Handled = true;
         await OpenConnectionAsync(profile);
@@ -388,22 +428,48 @@ public partial class MainWindow : Window
 
     private void ConnectionList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
+        if (FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is SidebarGroupItem)
+            return;
         if (_contextProfile is null)
         {
             e.Handled = true;
             return;
         }
-        BulkKeyMenuItem.IsEnabled = ConnectionList.SelectedItems.Count > 1;
+
+        BulkKeyMenuItem.IsEnabled = ConnectionList.SelectedItems.OfType<SidebarConnectionItem>().Count() > 1;
+        MoveToGroupMenuItem.IsEnabled = _viewModel.Groups.Count > 0;
+        var selectedCount = ConnectionList.SelectedItems.OfType<SidebarConnectionItem>().Count();
+        MoveToGroupMenuItem.Header = selectedCount > 1
+            ? $"移动选中的 {selectedCount} 台服务器到分组"
+            : "移动到分组";
+
+        MoveToGroupMenuItem.Items.Clear();
+        foreach (var group in _viewModel.Groups.OrderBy(group => group.Order))
+        {
+            var item = new MenuItem
+            {
+                Header = group.DisplayName,
+                Tag = group,
+                IsCheckable = true,
+                IsChecked = string.Equals(group.Name, _contextProfile.Group, StringComparison.OrdinalIgnoreCase),
+                Padding = new Thickness(18, 6, 12, 6)
+            };
+            item.Click += MoveToGroup_Click;
+            MoveToGroupMenuItem.Items.Add(item);
+        }
     }
 
     private void ConnectionList_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
         var item = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
-        if (item?.DataContext is ConnectionProfile profile)
+        if (item?.DataContext is SidebarConnectionItem connection)
         {
-            if (!ConnectionList.SelectedItems.Contains(profile))
-                ConnectionList.SelectedItem = profile;
-            _contextProfile = profile;
+            if (!ConnectionList.SelectedItems.Contains(connection))
+            {
+                ConnectionList.SelectedItems.Clear();
+                ConnectionList.SelectedItems.Add(connection);
+            }
+            _contextProfile = connection.Profile;
         }
         else
         {
@@ -423,7 +489,9 @@ public partial class MainWindow : Window
 
     private async void ContextBulkPrivateKey_Click(object sender, RoutedEventArgs e)
     {
-        var profiles = ConnectionList.SelectedItems.OfType<ConnectionProfile>().ToList();
+        var profiles = ConnectionList.SelectedItems.OfType<SidebarConnectionItem>()
+            .Select(item => item.Profile)
+            .ToList();
         if (profiles.Count == 0) return;
 
         var dialog = new BulkPrivateKeyDialog(_viewModel.Settings, profiles.Count) { Owner = this };
@@ -442,8 +510,15 @@ public partial class MainWindow : Window
             profile.UpdatedUtc = DateTimeOffset.UtcNow;
         }
         await _viewModel.SaveConnectionsAsync();
-        _viewModel.ConnectionsView.Refresh();
+        _viewModel.RebuildSidebar();
         _viewModel.SetStatus($"已为 {profiles.Count} 条连接设置私钥");
+    }
+
+    private void SelectAllConnections_Click(object sender, RoutedEventArgs e)
+    {
+        ConnectionList.SelectedItems.Clear();
+        foreach (var item in ConnectionList.Items.OfType<SidebarConnectionItem>())
+            ConnectionList.SelectedItems.Add(item);
     }
 
     private void ContextDuplicate_Click(object sender, RoutedEventArgs e)
@@ -462,13 +537,84 @@ public partial class MainWindow : Window
         if (_contextProfile is not null) await DeleteConnectionAsync(_contextProfile);
     }
 
-    private async void NewConnection_Click(object sender, RoutedEventArgs e)
+    private void MoveToGroup_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new ConnectionDialog(settings: _viewModel.Settings) { Owner = this };
+        if (sender is not MenuItem { Tag: ConnectionGroup group }) return;
+        var profiles = ConnectionList.SelectedItems.OfType<SidebarConnectionItem>()
+            .Select(item => item.Profile)
+            .ToList();
+        if (_contextProfile is not null && !profiles.Contains(_contextProfile))
+            profiles.Add(_contextProfile);
+        if (profiles.Count == 0) return;
+        _viewModel.MoveConnections(profiles, group, null, false);
+    }
+
+    private async void NewConnection_Click(object sender, RoutedEventArgs e)
+        => await CreateConnectionAsync(GetSelectedGroupName());
+
+    private string? GetSelectedGroupName()
+    {
+        if (ConnectionList.SelectedItem is SidebarGroupItem groupItem) return groupItem.Group.Name;
+        return ConnectionList.SelectedItems.OfType<SidebarConnectionItem>()
+            .FirstOrDefault()?.Group.Name;
+    }
+
+    private async Task CreateConnectionAsync(string? defaultGroup)
+    {
+        var dialog = new ConnectionDialog(settings: _viewModel.Settings, defaultGroup: defaultGroup) { Owner = this };
         if (dialog.ShowDialog() != true || dialog.Result is null) return;
         var profile = dialog.Result;
         _viewModel.AddConnection(profile);
         await OpenConnectionAsync(profile);
+    }
+
+    private async void NewConnectionInGroup_Click(object sender, RoutedEventArgs e)
+    {
+        var group = GetGroupFromMenu(sender);
+        if (group is null) return;
+        await CreateConnectionAsync(group.Name);
+    }
+
+    private void NewGroup_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new PromptDialog("新建分组", "分组名称", "", "分组可以没有服务器，之后把服务器拖进去即可。") { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        if (!_viewModel.TryCreateGroup(dialog.Value, out var error))
+            MessageBox.Show(this, error, "新建分组", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void RenameGroup_Click(object sender, RoutedEventArgs e)
+    {
+        var group = GetGroupFromMenu(sender);
+        if (group is null) return;
+        var dialog = new PromptDialog("重命名分组", "新名称", group.Name) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        if (!_viewModel.TryRenameGroup(group, dialog.Value, out var error))
+            MessageBox.Show(this, error, "重命名分组", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private async void DeleteGroup_Click(object sender, RoutedEventArgs e)
+    {
+        var group = GetGroupFromMenu(sender);
+        if (group is null) return;
+        var targetName = string.Equals(group.Name, "默认", StringComparison.OrdinalIgnoreCase) ? "未分组" : "默认";
+        var message = group.Count == 0
+            ? $"确定删除空分组“{group.Name}”吗？"
+            : $"确定删除分组“{group.Name}”吗？\n\n组内 {group.Count} 台服务器会移到“{targetName}”分组，不会被删除。";
+        if (MessageBox.Show(this, message, "删除分组", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+        _viewModel.DeleteGroup(group);
+        await _viewModel.SaveConnectionsAsync();
+    }
+
+    private static ConnectionGroup? GetGroupFromMenu(object sender)
+    {
+        if (sender is not MenuItem item) return null;
+        if (item.Tag is ConnectionGroup tagged) return tagged;
+        if (item.Parent is ContextMenu menu &&
+            menu.PlacementTarget is FrameworkElement { DataContext: SidebarGroupItem groupItem })
+            return groupItem.Group;
+        return item.DataContext is SidebarGroupItem fallback ? fallback.Group : null;
     }
 
     private void EditConnection(ConnectionProfile profile)
@@ -482,8 +628,8 @@ public partial class MainWindow : Window
     {
         var active = _viewModel.Sessions.FirstOrDefault(s => s.Profile.Id == profile.Id);
         var message = active is null
-            ? $"确定删除连接“{profile.Name}”吗？"
-            : $"“{profile.Name}”当前有打开的会话，删除连接会同时关闭会话。继续吗？";
+            ? $"确定删除连接“{profile.DisplayName}”吗？"
+            : $"“{profile.DisplayName}”当前有打开的会话，删除连接会同时关闭会话。继续吗？";
         if (MessageBox.Show(this, message, "删除连接", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
         if (active is not null) CloseSession(active);
@@ -552,7 +698,7 @@ public partial class MainWindow : Window
     {
         if ((sender as FrameworkElement)?.Tag is not SessionViewModel session) return;
         if (session.IsConnected &&
-            MessageBox.Show(this, $"关闭“{session.Title}”的会话？", "关闭会话", MessageBoxButton.YesNo,
+            MessageBox.Show(this, $"关闭“{session.DisplayTitle}”的会话？", "关闭会话", MessageBoxButton.YesNo,
                 MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
         CloseSession(session);
@@ -585,7 +731,7 @@ public partial class MainWindow : Window
             var (cols, rows) = TerminalView.GetSessionSize(session.Id);
             TerminalView.ClearSession(session.Id);
             await session.ReconnectAsync(cols, rows, password, passphrase);
-            _viewModel.SetStatus($"已连接 {session.Title}");
+            _viewModel.SetStatus($"已连接 {session.DisplayTitle}");
             if (_viewModel.IsDockOpen && _viewModel.DockIndex == 1)
                 await session.SetMonitorVisibleAsync(true);
         }
@@ -920,6 +1066,216 @@ public partial class MainWindow : Window
             if (mode[i + 2] == 'x') value += 1;
         }
         return Convert.ToString(value, 8);
+    }
+
+    private void ConnectionList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _connectionDragArmed = false;
+        _connectionDragProfile = null;
+        if (FindAncestor<Button>(e.OriginalSource as DependencyObject) is not null) return;
+        var item = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
+        if (item?.DataContext is not SidebarConnectionItem connection) return;
+        _connectionDragProfile = connection.Profile;
+        _connectionDragStart = e.GetPosition(ConnectionList);
+        _connectionDragArmed = true;
+    }
+
+    private void ConnectionList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _connectionDragArmed = false;
+        _connectionDragProfile = null;
+    }
+
+    private void ConnectionList_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_connectionDragArmed || _connectionDragProfile is null || e.LeftButton != MouseButtonState.Pressed)
+            return;
+
+        var position = e.GetPosition(ConnectionList);
+        if (Math.Abs(position.X - _connectionDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(position.Y - _connectionDragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+
+        var profile = _connectionDragProfile;
+        _connectionDragArmed = false;
+        _connectionDragProfile = null;
+        var profiles = ConnectionList.SelectedItems
+            .OfType<SidebarConnectionItem>()
+            .Select(item => item.Profile)
+            .ToList();
+        if (!profiles.Contains(profile)) profiles = new List<ConnectionProfile> { profile };
+        var data = new DataObject(ConnectionDragFormat, profiles.ToArray());
+        DragDrop.DoDragDrop(ConnectionList, data, DragDropEffects.Move);
+        ClearDropIndicators();
+    }
+
+    private void GroupDragGrip_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement element || element.DataContext is not SidebarGroupItem item)
+            return;
+        _groupDragItem = item;
+        _groupDragStart = e.GetPosition(ConnectionList);
+        _groupDragArmed = true;
+        element.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void GroupDragGrip_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_groupDragArmed || _groupDragItem is null || e.LeftButton != MouseButtonState.Pressed)
+            return;
+
+        var position = e.GetPosition(ConnectionList);
+        if (Math.Abs(position.X - _groupDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(position.Y - _groupDragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+
+        var item = _groupDragItem;
+        _groupDragArmed = false;
+        _groupDragItem = null;
+        var element = sender as FrameworkElement;
+        if (element?.IsMouseCaptured == true) element.ReleaseMouseCapture();
+        var data = new DataObject(GroupDragFormat, item.Group);
+        DragDrop.DoDragDrop(element ?? ConnectionList, data, DragDropEffects.Move);
+        ClearDropIndicators();
+    }
+
+    private void GroupDragGrip_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _groupDragArmed = false;
+        _groupDragItem = null;
+        if (sender is FrameworkElement element && element.IsMouseCaptured) element.ReleaseMouseCapture();
+    }
+
+    private void ConnectionList_DragOver(object sender, DragEventArgs e)
+    {
+        ClearDropIndicators();
+        if (e.Data.GetDataPresent(ConnectionDragFormat) &&
+            e.Data.GetData(ConnectionDragFormat) is ConnectionProfile[])
+        {
+            e.Effects = DragDropEffects.Move;
+            e.Handled = true;
+            var container = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
+            if (container?.DataContext is SidebarGroupItem groupItem)
+            {
+                SetDropIndicator(groupItem, null, false);
+            }
+            else if (container?.DataContext is SidebarConnectionItem connectionItem)
+            {
+                SetDropIndicator(FindGroupItem(connectionItem.Group), connectionItem, IsAfter(e, container));
+            }
+            else
+            {
+                var lastGroup = _viewModel.Groups.OrderBy(group => group.Order).LastOrDefault();
+                if (lastGroup is not null) SetDropIndicator(FindGroupItem(lastGroup), null, false);
+            }
+            return;
+        }
+
+        if (e.Data.GetDataPresent(GroupDragFormat) && e.Data.GetData(GroupDragFormat) is ConnectionGroup)
+        {
+            e.Effects = DragDropEffects.Move;
+            e.Handled = true;
+            var container = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
+            var targetGroup = container?.DataContext switch
+            {
+                SidebarGroupItem groupItem => groupItem.Group,
+                SidebarConnectionItem connectionItem => connectionItem.Group,
+                _ => null
+            };
+            if (targetGroup is not null) SetDropIndicator(FindGroupItem(targetGroup), null, false);
+            return;
+        }
+
+        e.Effects = DragDropEffects.None;
+    }
+
+    private void ConnectionList_DragLeave(object sender, DragEventArgs e) => ClearDropIndicators();
+
+    private async void ConnectionList_Drop(object sender, DragEventArgs e)
+    {
+        ClearDropIndicators();
+        var container = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
+
+        if (e.Data.GetDataPresent(ConnectionDragFormat) &&
+            e.Data.GetData(ConnectionDragFormat) is ConnectionProfile[] profiles)
+        {
+            e.Handled = true;
+            ConnectionGroup? targetGroup = null;
+            ConnectionProfile? insertBefore = null;
+            var insertAfter = false;
+            switch (container?.DataContext)
+            {
+                case SidebarGroupItem groupItem:
+                    targetGroup = groupItem.Group;
+                    break;
+                case SidebarConnectionItem connectionItem:
+                    targetGroup = connectionItem.Group;
+                    insertBefore = connectionItem.Profile;
+                    insertAfter = IsAfter(e, container);
+                    break;
+                default:
+                    targetGroup = _viewModel.Groups.OrderBy(group => group.Order).LastOrDefault();
+                    break;
+            }
+
+            if (targetGroup is null) return;
+            _viewModel.MoveConnections(profiles, targetGroup, insertBefore, insertAfter);
+            await _viewModel.SaveConnectionsAsync();
+            return;
+        }
+
+        if (e.Data.GetDataPresent(GroupDragFormat) &&
+            e.Data.GetData(GroupDragFormat) is ConnectionGroup group)
+        {
+            e.Handled = true;
+            var targetGroup = container?.DataContext switch
+            {
+                SidebarGroupItem groupItem => groupItem.Group,
+                SidebarConnectionItem connectionItem => connectionItem.Group,
+                _ => null
+            };
+            if (targetGroup is null) return;
+            _viewModel.MoveGroup(group, targetGroup, IsAfter(e, container));
+        }
+    }
+
+    private static bool IsAfter(DragEventArgs e, ListBoxItem? container) =>
+        container is not null && e.GetPosition(container).Y > container.ActualHeight / 2;
+
+    private SidebarGroupItem? FindGroupItem(ConnectionGroup group) =>
+        ConnectionList.Items.OfType<SidebarGroupItem>()
+            .FirstOrDefault(item => ReferenceEquals(item.Group, group));
+
+    private void SetDropIndicator(SidebarGroupItem? groupItem, SidebarConnectionItem? connectionItem, bool insertAfter)
+    {
+        _dragHighlightGroup = groupItem;
+        if (groupItem is not null) groupItem.IsDropTarget = true;
+        _dragHighlightConnection = connectionItem;
+        if (connectionItem is not null)
+        {
+            connectionItem.IsDropBefore = !insertAfter;
+            connectionItem.IsDropAfter = insertAfter;
+        }
+    }
+
+    private void ClearDropIndicators()
+    {
+        if (_dragHighlightGroup is not null) _dragHighlightGroup.IsDropTarget = false;
+        if (_dragHighlightConnection is not null)
+        {
+            _dragHighlightConnection.IsDropBefore = false;
+            _dragHighlightConnection.IsDropAfter = false;
+        }
+        _dragHighlightGroup = null;
+        _dragHighlightConnection = null;
+    }
+
+    private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.H || Keyboard.Modifiers != (ModifierKeys.Control | ModifierKeys.Shift)) return;
+        _viewModel.TogglePrivacyMode();
+        e.Handled = true;
     }
 
     private void SftpList_DragOver(object sender, DragEventArgs e)

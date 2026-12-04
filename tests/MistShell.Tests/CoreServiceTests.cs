@@ -89,4 +89,47 @@ public class CoreServiceTests
         Assert.DoesNotContain("Infinity", json);
         Assert.Contains("Mist", json);
     }
+
+    [Fact]
+    public void GroupStoreRoundTripsEmptyGroups()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "mistshell-groups-" + Guid.NewGuid().ToString("N") + ".json");
+        var store = new GroupStore(path);
+        store.Save(new[]
+        {
+            new ConnectionGroup { Name = "默认", Order = 0, IsExpanded = true },
+            new ConnectionGroup { Name = "空分组", Order = 1, IsExpanded = false }
+        });
+
+        var loaded = store.Load();
+        Assert.Equal(2, loaded.Count);
+        Assert.Equal("默认", loaded[0].Name);
+        Assert.Equal("空分组", loaded[1].Name);
+        Assert.False(loaded[1].IsExpanded);
+        Assert.Empty(loaded[0].Connections);
+        File.Delete(path);
+    }
+
+    [Fact]
+    public void PrivacyModeMasksServerAndGroupNamesWithoutChangingData()
+    {
+        var profile = new ConnectionProfile { Name = "生产机", Host = "10.1.2.3", Port = 2222, Username = "root" };
+        var group = new ConnectionGroup { Name = "核心" };
+        profile.PrivacyAlias = "服务器 1";
+        group.PrivacyAlias = "分组 1";
+        try
+        {
+            PrivacyMode.Set(true);
+            Assert.Equal("服务器 1", profile.DisplayName);
+            Assert.Equal("***.***.***.***:****", profile.DisplayEndpoint);
+            Assert.Equal("•", profile.DisplayInitial);
+            Assert.Equal("分组 1", group.DisplayName);
+            Assert.Equal("生产机", profile.Name);
+            Assert.Equal("核心", group.Name);
+        }
+        finally
+        {
+            PrivacyMode.Set(false);
+        }
+    }
 }

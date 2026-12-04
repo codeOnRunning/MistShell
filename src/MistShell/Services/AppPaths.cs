@@ -45,6 +45,7 @@ public static class AppPaths
     }
 
     public static string ConnectionsFile => Path.Combine(Root, "connections.json");
+    public static string GroupsFile => Path.Combine(Root, "groups.json");
     public static string SettingsFile => Path.Combine(Root, "settings.json");
     public static string LogFile => Path.Combine(Root, "mistshell.log");
     public static string WebViewDataFolder => _webViewRoot ??= PrepareSubfolder("webview");
@@ -98,6 +99,9 @@ public static class AppPaths
             var settings = Path.Combine(source, "settings.json");
             if (File.Exists(settings) && !File.Exists(SettingsFile))
                 File.Copy(settings, SettingsFile, true);
+            var groups = Path.Combine(source, "groups.json");
+            if (File.Exists(groups) && !File.Exists(GroupsFile))
+                File.Copy(groups, GroupsFile, true);
         }
         catch
         {

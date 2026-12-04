@@ -54,6 +54,13 @@ public static class ThemeManager
         Set(resources, "TerminalBackgroundBrush", palette.TerminalBackground);
         Set(resources, "TerminalForegroundBrush", palette.TerminalForeground);
 
+        // WPF's stock MenuItem submenu popup draws with system menu brushes.
+        // Override those resources so nested context menus follow the app theme.
+        resources[SystemColors.MenuBrushKey] = Brush(palette.SurfaceElevated);
+        resources[SystemColors.MenuBarBrushKey] = Brush(palette.Surface);
+        resources[SystemColors.MenuTextBrushKey] = Brush(palette.TextPrimary);
+        resources[SystemColors.MenuHighlightBrushKey] = Brush(palette.AccentSoft);
+
         if (Application.Current.MainWindow is not null)
             Application.Current.MainWindow.Background = Brush(palette.WindowBackground);
     }

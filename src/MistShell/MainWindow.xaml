@@ -13,6 +13,163 @@
         TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True">
 
+    <Window.Resources>
+        <DataTemplate x:Key="SidebarGroupTemplate">
+            <StackPanel>
+                <ToggleButton x:Name="GroupToggle"
+                              IsChecked="{Binding Group.IsExpanded, Mode=TwoWay}"
+                              Background="Transparent" BorderThickness="0"
+                              HorizontalContentAlignment="Stretch" Focusable="False"
+                              AutomationProperties.Name="{Binding Group.DisplayName}">
+                    <ToggleButton.Template>
+                        <ControlTemplate TargetType="{x:Type ToggleButton}">
+                            <Border x:Name="HeaderBorder" Background="{TemplateBinding Background}"
+                                    CornerRadius="6" Padding="9,7,4,5">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="16" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="Chevron" Text="&#xE70D;" FontFamily="Segoe MDL2 Assets"
+                                               FontSize="9" Foreground="{DynamicResource TextMutedBrush}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Group.DisplayName}" FontSize="10.5"
+                                               FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="2" Text="{Binding Group.CountText, StringFormat=({0})}"
+                                               FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"
+                                               Margin="5,0,0,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="GroupDragGrip" Grid.Column="3" Text="≡"
+                                               FontSize="13" Foreground="{DynamicResource TextMutedBrush}" Opacity="0.65"
+                                               Margin="6,0,0,0" VerticalAlignment="Center" Cursor="SizeAll"
+                                               ToolTip="拖动调整分组顺序"
+                                               PreviewMouseLeftButtonDown="GroupDragGrip_PreviewMouseLeftButtonDown"
+                                               PreviewMouseMove="GroupDragGrip_PreviewMouseMove"
+                                               PreviewMouseLeftButtonUp="GroupDragGrip_PreviewMouseLeftButtonUp" />
+                                </Grid>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="False">
+                                    <Setter TargetName="Chevron" Property="Text" Value="&#xE76C;" />
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="HeaderBorder" Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+                                </Trigger>
+                                <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                                    <Setter TargetName="HeaderBorder" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                </DataTrigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </ToggleButton.Template>
+                    <ToggleButton.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="在此分组新建连接" Click="NewConnectionInGroup_Click" Tag="{Binding Group}" />
+                            <MenuItem Header="重命名分组…" Click="RenameGroup_Click" Tag="{Binding Group}" />
+                            <MenuItem Header="删除分组" Click="DeleteGroup_Click" Tag="{Binding Group}" />
+                            <Separator />
+                            <MenuItem Header="新建分组…" Click="NewGroup_Click" />
+                        </ContextMenu>
+                    </ToggleButton.ContextMenu>
+                </ToggleButton>
+                <Border Margin="22,0,6,4" Padding="8,4" CornerRadius="5"
+                        Background="{DynamicResource SurfaceElevatedBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                    <Border.Style>
+                        <Style TargetType="{x:Type Border}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Group.Count}" Value="0" />
+                                        <Condition Binding="{Binding Group.IsExpanded}" Value="True" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <TextBlock Text="空分组，把服务器拖到这里" FontSize="10"
+                               Foreground="{DynamicResource TextMutedBrush}" />
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="SidebarConnectionTemplate">
+            <Grid AutomationProperties.Name="{Binding Profile.DisplayName}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="2" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="2" />
+                </Grid.RowDefinitions>
+                <Border Grid.Row="0" Height="2" Margin="4,0" Background="{DynamicResource AccentBrush}"
+                        Visibility="{Binding IsDropBefore, Converter={StaticResource BoolToVisibility}}" />
+                <Grid Grid.Row="1" Margin="8,6,5,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="31" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="27" Height="27" CornerRadius="8" VerticalAlignment="Center"
+                            Background="{Binding Profile.Color, Converter={StaticResource HexColorToBrush}}">
+                        <TextBlock Text="{Binding Profile.DisplayInitial}" Foreground="White" FontSize="11.5"
+                                   FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="8,0,5,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Profile.DisplayName}" FontSize="12.5" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Profile.DisplayEndpoint}" FontSize="10.5"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="0,1,0,0"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Profile.AuthLabel}" FontSize="9.5"
+                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
+                                   Margin="0,0,3,0" />
+                        <Button Style="{StaticResource IconButton}" Content="&#xE72A;" Width="22" Height="22"
+                                FontSize="10" Tag="{Binding Profile}" Click="ConnectConnection_Click"
+                                ToolTip="连接"
+                                AutomationProperties.Name="{Binding Profile.DisplayName, StringFormat=连接 {0}}" />
+                    </StackPanel>
+                </Grid>
+                <Border Grid.Row="2" Height="2" Margin="4,0" Background="{DynamicResource AccentBrush}"
+                        Visibility="{Binding IsDropAfter, Converter={StaticResource BoolToVisibility}}" />
+            </Grid>
+        </DataTemplate>
+
+        <controls:SidebarItemTemplateSelector x:Key="SidebarItemSelector"
+                                              GroupTemplate="{StaticResource SidebarGroupTemplate}"
+                                              ConnectionTemplate="{StaticResource SidebarConnectionTemplate}" />
+
+        <Style x:Key="SidebarItemContainer" TargetType="{x:Type ListBoxItem}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ListBoxItem}">
+                        <Border x:Name="Root" CornerRadius="9" Background="Transparent" Margin="2,1"
+                                TextElement.Foreground="{TemplateBinding Foreground}">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource SurfaceElevatedBrush}" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsGroupHeader}" Value="True">
+                                <Setter Property="Focusable" Value="False" />
+                                <Setter Property="IsTabStop" Value="False" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="43" ResizeBorderThickness="6"
                             GlassFrameThickness="0" CornerRadius="0"
@@ -96,8 +253,18 @@
                                 <TextBlock Text="{Binding ConnectionCountText}" FontSize="11"
                                            Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
                             </StackPanel>
-                            <Button Style="{StaticResource IconButton}" Content="&#xE710;" HorizontalAlignment="Right"
-                                    ToolTip="新建连接" Click="NewConnection_Click" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <ToggleButton x:Name="PrivacyButton" Style="{StaticResource IconToggleButton}"
+                                              Content="&#xE7B3;" IsChecked="{Binding IsPrivacyMode, Mode=TwoWay}"
+                                              ToolTip="一键打码：隐藏服务器名称、分组名和 IP（Ctrl+Shift+H）"
+                                              AutomationProperties.Name="切换打码模式" />
+                                <Button Style="{StaticResource IconButton}" Content="&#xE8F4;"
+                                        ToolTip="新建分组" Click="NewGroup_Click" Margin="2,0,0,0"
+                                        AutomationProperties.Name="新建分组" />
+                                <Button Style="{StaticResource IconButton}" Content="&#xE710;"
+                                        ToolTip="新建连接" Click="NewConnection_Click" Margin="2,0,0,0"
+                                        AutomationProperties.Name="新建连接" />
+                            </StackPanel>
                         </Grid>
 
                         <Border Grid.Row="1" Margin="12,2,12,8" Background="{DynamicResource SurfaceElevatedBrush}"
@@ -125,145 +292,36 @@
                         </Border>
 
                         <Grid Grid.Row="2">
-                            <ListBox x:Name="ConnectionList" ItemsSource="{Binding ConnectionsView}"
-                                     SelectedItem="{Binding SelectedConnection}"
+                            <ListBox x:Name="ConnectionList" ItemsSource="{Binding SidebarItems}"
                                      SelectionMode="Extended"
-                                     ItemContainerStyle="{StaticResource ConnectionListItem}"
+                                     ItemContainerStyle="{StaticResource SidebarItemContainer}"
+                                     ItemTemplateSelector="{StaticResource SidebarItemSelector}"
+                                     SelectionChanged="ConnectionList_SelectionChanged"
                                      MouseDoubleClick="ConnectionList_MouseDoubleClick"
                                      PreviewMouseRightButtonDown="ConnectionList_PreviewMouseRightButtonDown"
+                                     PreviewMouseLeftButtonDown="ConnectionList_PreviewMouseLeftButtonDown"
+                                     PreviewMouseLeftButtonUp="ConnectionList_PreviewMouseLeftButtonUp"
+                                     PreviewMouseMove="ConnectionList_PreviewMouseMove"
                                      KeyDown="ConnectionList_KeyDown"
-                                     Margin="7,0,6,5">
+                                     AllowDrop="True"
+                                     DragOver="ConnectionList_DragOver"
+                                     DragLeave="ConnectionList_DragLeave"
+                                     Drop="ConnectionList_Drop"
+                                     Margin="7,0,6,5"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.ContextMenu>
                                     <ContextMenu>
                                         <MenuItem Header="连接" Click="ContextConnect_Click" />
                                         <MenuItem Header="编辑连接" Click="ContextEdit_Click" />
                                         <MenuItem x:Name="BulkKeyMenuItem" Header="批量设置私钥…" Click="ContextBulkPrivateKey_Click" />
+                                        <MenuItem Header="全选可见服务器（Ctrl+A）" Click="SelectAllConnections_Click" />
+                                        <MenuItem x:Name="MoveToGroupMenuItem" Header="移动到分组" />
                                         <Separator />
                                         <MenuItem Header="复制一份" Click="ContextDuplicate_Click" />
                                         <MenuItem Header="删除连接" Click="ContextDelete_Click" />
                                     </ContextMenu>
                                 </ListBox.ContextMenu>
-                                <ListBox.GroupStyle>
-                                    <GroupStyle>
-                                        <GroupStyle.ContainerStyle>
-                                            <Style TargetType="{x:Type GroupItem}">
-                                                <Setter Property="Template">
-                                                    <Setter.Value>
-                                                        <ControlTemplate TargetType="{x:Type GroupItem}">
-                                                            <StackPanel>
-                                                                <ToggleButton x:Name="HeaderToggle" IsChecked="True"
-                                                                              HorizontalContentAlignment="Stretch"
-                                                                              Background="Transparent" BorderThickness="0"
-                                                                              Focusable="False">
-                                                                    <ToggleButton.Template>
-                                                                        <ControlTemplate TargetType="{x:Type ToggleButton}">
-                                                                            <Border x:Name="HeaderBorder" Background="Transparent"
-                                                                                    CornerRadius="6" Padding="9,7,4,4">
-                                                                                <Grid>
-                                                                                    <Grid.ColumnDefinitions>
-                                                                                        <ColumnDefinition Width="16" />
-                                                                                        <ColumnDefinition Width="Auto" />
-                                                                                        <ColumnDefinition Width="*" />
-                                                                                    </Grid.ColumnDefinitions>
-                                                                                    <TextBlock x:Name="Chevron" Text="&#xE70D;"
-                                                                                               FontFamily="Segoe MDL2 Assets" FontSize="9"
-                                                                                               Foreground="{DynamicResource TextMutedBrush}"
-                                                                                               VerticalAlignment="Center" />
-                                                                                    <TextBlock Grid.Column="1" Text="&#xE8B7;"
-                                                                                               FontFamily="Segoe MDL2 Assets" FontSize="10.5"
-                                                                                               Foreground="{DynamicResource TextMutedBrush}"
-                                                                                               Margin="0,0,4,0" VerticalAlignment="Center" />
-                                                                                    <ContentPresenter Grid.Column="2"
-                                                                                                      TextElement.Foreground="{TemplateBinding Foreground}"
-                                                                                                      VerticalAlignment="Center" />
-                                                                                </Grid>
-                                                                            </Border>
-                                                                            <ControlTemplate.Triggers>
-                                                                                <Trigger Property="IsChecked" Value="False">
-                                                                                    <Setter TargetName="Chevron" Property="Text" Value="&#xE76C;" />
-                                                                                </Trigger>
-                                                                                <Trigger Property="IsMouseOver" Value="True">
-                                                                                    <Setter TargetName="HeaderBorder" Property="Background"
-                                                                                            Value="{DynamicResource SurfaceHoverBrush}" />
-                                                                                </Trigger>
-                                                                            </ControlTemplate.Triggers>
-                                                                        </ControlTemplate>
-                                                                    </ToggleButton.Template>
-                                                                    <StackPanel Orientation="Horizontal">
-                                                                        <TextBlock Text="{Binding Name}" FontSize="10.5" FontWeight="SemiBold"
-                                                                                   Foreground="{DynamicResource TextMutedBrush}" />
-                                                                        <TextBlock Text="{Binding ItemCount, StringFormat=({0})}" FontSize="10.5"
-                                                                                   Foreground="{DynamicResource TextMutedBrush}" Margin="5,0,0,0" />
-                                                                    </StackPanel>
-                                                                </ToggleButton>
-                                                                <Border x:Name="ItemsHost">
-                                                                    <ItemsPresenter />
-                                                                </Border>
-                                                            </StackPanel>
-                                                            <ControlTemplate.Triggers>
-                                                                <Trigger SourceName="HeaderToggle" Property="IsChecked" Value="False">
-                                                                    <Setter TargetName="ItemsHost" Property="Visibility" Value="Collapsed" />
-                                                                </Trigger>
-                                                            </ControlTemplate.Triggers>
-                                                        </ControlTemplate>
-                                                    </Setter.Value>
-                                                </Setter>
-                                            </Style>
-                                        </GroupStyle.ContainerStyle>
-                                    </GroupStyle>
-                                </ListBox.GroupStyle>
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="31" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <Border Width="27" Height="27" CornerRadius="8" VerticalAlignment="Center"
-                                                    Background="{Binding Color, Converter={StaticResource HexColorToBrush}}">
-                                                <TextBlock Text="{Binding Initial}" Foreground="White" FontSize="11.5"
-                                                           FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                            </Border>
-                                            <StackPanel Grid.Column="1" Margin="8,0,5,0" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold"
-                                                           TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding Endpoint}" FontSize="10.5"
-                                                           Foreground="{DynamicResource TextMutedBrush}" Margin="0,1,0,0"
-                                                           TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding AuthLabel}" FontSize="9.5"
-                                                           Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
-                                                           Margin="0,0,3,0" />
-                                                <Button Style="{StaticResource IconButton}" Content="&#xE72A;" Width="22" Height="22"
-                                                        FontSize="10" Tag="{Binding}" Click="ConnectConnection_Click"
-                                                        ToolTip="连接"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat=连接 {0}}" />
-                                            </StackPanel>
-                                        </Grid>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
                             </ListBox>
-
-                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                <StackPanel.Style>
-                                    <Style TargetType="{x:Type StackPanel}">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HasConnections}" Value="False">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </StackPanel.Style>
-                                <TextBlock Text="&#xE968;" FontFamily="Segoe MDL2 Assets" FontSize="28"
-                                           HorizontalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" />
-                                <TextBlock Text="还没有服务器" FontSize="13" FontWeight="SemiBold" Margin="0,10,0,0"
-                                           HorizontalAlignment="Center" />
-                                <TextBlock Text="新建连接，或从 FinalShell 导入" FontSize="11" Margin="0,5,0,0"
-                                           Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
-                            </StackPanel>
                         </Grid>
 
                         <Grid Grid.Row="3" Margin="10,6,10,8">
@@ -339,7 +397,7 @@
                                                 </Grid.ColumnDefinitions>
                                                 <Ellipse Width="6" Height="6" Margin="0,0,7,0"
                                                          Fill="{Binding Status, Converter={StaticResource SessionStatusToBrush}}" />
-                                                <TextBlock x:Name="TabTitle" Grid.Column="1" Text="{Binding Title}" FontSize="11.5"
+                                                <TextBlock x:Name="TabTitle" Grid.Column="1" Text="{Binding DisplayTitle}" FontSize="11.5"
                                                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                                 <Button Grid.Column="2" Content="&#xE8BB;" Style="{StaticResource IconButton}"
                                                         Width="23" Height="23" FontSize="9" Tag="{Binding}" Click="CloseTab_Click"
@@ -791,7 +849,7 @@
                                             <TextBlock Grid.Row="1" Text="运行时间" Style="{StaticResource MutedText}" Margin="0,5,0,0" />
                                             <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedSession.Monitor.UptimeText}" FontSize="11" Margin="0,5,0,0" />
                                             <TextBlock Grid.Row="2" Text="主机名" Style="{StaticResource MutedText}" Margin="0,5,0,0" />
-                                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedSession.Monitor.HostName}" FontSize="11" Margin="0,5,0,0" />
+                                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedSession.Monitor.DisplayHostName}" FontSize="11" Margin="0,5,0,0" />
                                         </Grid>
                                     </Border>
 

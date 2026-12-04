@@ -14,7 +14,7 @@ public partial class ConnectionDialog : Window
     private string? _selectedKeyId;
     private static readonly string[] Colors = ["#3D7C73", "#8A6245", "#4C6382", "#9A5B5B", "#6B5B7A", "#5F7B4C"];
 
-    public ConnectionDialog(ConnectionProfile? editing = null, AppSettings? settings = null)
+    public ConnectionDialog(ConnectionProfile? editing = null, AppSettings? settings = null, string? defaultGroup = null)
     {
         InitializeComponent();
         _editing = editing;
@@ -23,7 +23,7 @@ public partial class ConnectionDialog : Window
         if (editing is null)
         {
             TitleText.Text = "新建连接";
-            GroupBox.Text = "默认";
+            GroupBox.Text = string.IsNullOrWhiteSpace(defaultGroup) ? "默认" : defaultGroup;
             PortBox.Text = "22";
             UsernameBox.Text = "root";
             NameBox.Focus();

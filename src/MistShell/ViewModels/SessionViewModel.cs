@@ -47,7 +47,11 @@ public sealed class SessionViewModel : ObservableObject, IDisposable
 
     public string Title { get; }
     public string HostDisplay => Profile.Endpoint;
+    public string DisplayTitle => PrivacyMode.IsEnabled ? Profile.DisplayName : Title;
+    public string DisplayHost => PrivacyMode.IsEnabled ? Profile.DisplayEndpoint : HostDisplay;
     public string? TerminalDirectory { get; set; }
+
+    public void RaisePrivacyDisplayChanged() => OnPropertiesChanged(nameof(DisplayTitle), nameof(DisplayHost));
 
     public string Status
     {

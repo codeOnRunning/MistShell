@@ -46,7 +46,8 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     public string NetworkSend { get => _networkSend; set => SetProperty(ref _networkSend, value); }
     public string LoadText { get => _loadText; set => SetProperty(ref _loadText, value); }
     public string UptimeText { get => _uptimeText; set => SetProperty(ref _uptimeText, value); }
-    public string HostName { get => _hostName; set => SetProperty(ref _hostName, value); }
+    public string HostName { get => _hostName; set { if (SetProperty(ref _hostName, value)) OnPropertyChanged(nameof(DisplayHostName)); } }
+    public string DisplayHostName => PrivacyMode.IsEnabled ? "已打码" : HostName;
     public long LatencyMs { get => _latencyMs; set { if (SetProperty(ref _latencyMs, value)) OnPropertyChanged(nameof(LatencyText)); } }
     public string LatencyText => _latencyMs <= 0 ? "—" : $"{_latencyMs} ms";
     public string CpuText => $"{CpuPercent:0}%";
@@ -65,6 +66,8 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         _session = session;
         _intervalSeconds = lowMemoryMode ? 5 : 2;
     }
+
+    public void RaisePrivacyDisplayChanged() => OnPropertyChanged(nameof(DisplayHostName));
 
     public async Task StartAsync()
     {
