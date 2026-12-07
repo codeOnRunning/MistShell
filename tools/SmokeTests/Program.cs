@@ -118,6 +118,39 @@ Check("MainViewModel group and privacy operations", () =>
             vm.DeleteGroup(empty);
             if (first.Group != "默认") throw new Exception("delete group did not move server: " + first.Group);
             if (vm.Groups.Any(group => group.Name == "改名分组")) throw new Exception("group not deleted");
+
+            var second = vm.Connections.Single(profile => profile.Name == "测试机");
+            var firstSession = vm.CreateSession(first);
+            var secondSession = vm.CreateSession(second);
+            var thirdSession = vm.CreateSession(first);
+            vm.MoveSession(firstSession, 3);
+            if (vm.Sessions[0] != secondSession || vm.Sessions[1] != thirdSession || vm.Sessions[2] != firstSession)
+                throw new Exception("move session to end failed");
+            vm.MoveSession(firstSession, 0);
+            if (vm.Sessions[0] != firstSession || vm.Sessions[1] != secondSession || vm.Sessions[2] != thirdSession)
+                throw new Exception("move session to start failed");
+            vm.MoveSession(thirdSession, 1);
+            if (vm.Sessions[0] != firstSession || vm.Sessions[1] != thirdSession || vm.Sessions[2] != secondSession)
+                throw new Exception("move session to middle failed");
+            vm.MoveSession(thirdSession, 2);
+            if (vm.Sessions[0] != firstSession || vm.Sessions[1] != thirdSession || vm.Sessions[2] != secondSession)
+                throw new Exception("no-op move changed session order");
+            vm.MoveSession(firstSession, 99);
+            if (vm.Sessions[2] != firstSession) throw new Exception("out-of-range move to end failed");
+            vm.MoveSession(firstSession, -5);
+            if (vm.Sessions[0] != firstSession) throw new Exception("negative move to start failed");
+            var straySession = vm.CreateSession(second);
+            vm.RemoveSession(straySession);
+            vm.MoveSession(straySession, 0);
+            if (vm.Sessions.Count != 3) throw new Exception("move unknown session changed list");
+            foreach (var session in vm.Sessions.ToList()) vm.RemoveSession(session);
+            vm.MoveSession(thirdSession, 0);
+            if (vm.Sessions.Count != 0) throw new Exception("move session on empty list changed state");
+            var onlySession = vm.CreateSession(first);
+            vm.MoveSession(onlySession, 10);
+            if (vm.Sessions.Count != 1 || vm.Sessions[0] != onlySession)
+                throw new Exception("single session move changed list");
+            vm.RemoveSession(onlySession);
             app.Shutdown();
         }
         catch (Exception ex)

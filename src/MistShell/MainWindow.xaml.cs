@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private bool _disposed;
     private const string ConnectionDragFormat = "MistShell.ConnectionProfiles";
     private const string GroupDragFormat = "MistShell.ConnectionGroup";
+    private const string SessionTabDragFormat = "MistShell.SessionTab";
     private Point _connectionDragStart;
     private ConnectionProfile? _connectionDragProfile;
     private bool _connectionDragArmed;
@@ -34,6 +35,13 @@ public partial class MainWindow : Window
     private bool _groupDragArmed;
     private SidebarGroupItem? _dragHighlightGroup;
     private SidebarConnectionItem? _dragHighlightConnection;
+    private Point _sessionTabDragStart;
+    private Point _sessionTabDragPosition;
+    private SessionViewModel? _sessionTabDragItem;
+    private bool _sessionTabDragArmed;
+    private bool _sessionTabDragActive;
+    private readonly DispatcherTimer _sessionTabAutoScrollTimer = new() { Interval = TimeSpan.FromMilliseconds(55) };
+    private int _sessionTabAutoScrollDirection;
 
     public MainWindow()
     {
@@ -58,6 +66,7 @@ public partial class MainWindow : Window
             _fontSaveTimer.Stop();
             _viewModel.SaveSettings();
         };
+        _sessionTabAutoScrollTimer.Tick += (_, _) => AutoScrollSessionTabs();
         ConnectionList.ContextMenuOpening += ConnectionList_ContextMenuOpening;
 
         Loaded += MainWindow_Loaded;
@@ -711,6 +720,188 @@ public partial class MainWindow : Window
         TerminalView.CloseSession(session.Id);
         _viewModel.RemoveSession(session);
         if (_viewModel.Sessions.Count == 0) _viewModel.SetStatus("就绪");
+    }
+
+    private void SessionTabs_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _sessionTabDragArmed = false;
+        _sessionTabDragItem = null;
+        if (FindAncestor<Button>(e.OriginalSource as DependencyObject) is not null) return;
+        var container = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
+        if (container?.DataContext is not SessionViewModel session) return;
+        _sessionTabDragStart = e.GetPosition(SessionTabs);
+        _sessionTabDragItem = session;
+        _sessionTabDragArmed = true;
+    }
+
+    private void SessionTabs_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _sessionTabDragArmed = false;
+        _sessionTabDragItem = null;
+    }
+
+    private void SessionTabs_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_sessionTabDragArmed || _sessionTabDragItem is null || e.LeftButton != MouseButtonState.Pressed)
+            return;
+
+        var position = e.GetPosition(SessionTabs);
+        if (Math.Abs(position.X - _sessionTabDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(position.Y - _sessionTabDragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+
+        var session = _sessionTabDragItem;
+        _sessionTabDragArmed = false;
+        _sessionTabDragItem = null;
+        var data = new DataObject(SessionTabDragFormat, session);
+        _sessionTabDragActive = true;
+        try
+        {
+            DragDrop.DoDragDrop(SessionTabs, data, DragDropEffects.Move);
+        }
+        finally
+        {
+            _sessionTabDragActive = false;
+            StopSessionTabAutoScroll();
+            HideTabDropIndicator();
+        }
+    }
+
+    private void SessionTabs_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(SessionTabDragFormat))
+        {
+            e.Effects = DragDropEffects.Move;
+            e.Handled = true;
+            _sessionTabDragPosition = e.GetPosition(SessionTabs);
+            ShowTabDropIndicator(GetSessionInsertIndex(_sessionTabDragPosition));
+            UpdateSessionTabAutoScroll(_sessionTabDragPosition.X);
+            return;
+        }
+
+        e.Effects = DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void SessionTabs_DragLeave(object sender, DragEventArgs e)
+    {
+        var position = e.GetPosition(SessionTabs);
+        if (position.X < 0 || position.Y < 0 ||
+            position.X > SessionTabs.ActualWidth || position.Y > SessionTabs.ActualHeight)
+        {
+            HideTabDropIndicator();
+            StopSessionTabAutoScroll();
+        }
+    }
+
+    private void SessionTabs_Drop(object sender, DragEventArgs e)
+    {
+        HideTabDropIndicator();
+        StopSessionTabAutoScroll();
+        if (!e.Data.GetDataPresent(SessionTabDragFormat) ||
+            e.Data.GetData(SessionTabDragFormat) is not SessionViewModel session)
+            return;
+        e.Handled = true;
+        _viewModel.MoveSession(session, GetSessionInsertIndex(e.GetPosition(SessionTabs)));
+    }
+
+    private int GetSessionInsertIndex(Point position)
+    {
+        for (var i = 0; i < SessionTabs.Items.Count; i++)
+        {
+            if (SessionTabs.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem container) continue;
+            var left = container.TranslatePoint(new Point(0, 0), SessionTabs).X;
+            if (position.X < left + container.ActualWidth / 2) return i;
+        }
+        return SessionTabs.Items.Count;
+    }
+
+    private void ShowTabDropIndicator(int insertIndex)
+    {
+        if (SessionTabs.Items.Count == 0)
+        {
+            HideTabDropIndicator();
+            return;
+        }
+
+        double x;
+        if (insertIndex >= SessionTabs.Items.Count)
+        {
+            if (SessionTabs.ItemContainerGenerator.ContainerFromIndex(SessionTabs.Items.Count - 1) is not ListBoxItem last)
+            {
+                HideTabDropIndicator();
+                return;
+            }
+            x = last.TranslatePoint(new Point(last.ActualWidth, 0), SessionTabs).X + 1;
+        }
+        else
+        {
+            if (SessionTabs.ItemContainerGenerator.ContainerFromIndex(insertIndex) is not ListBoxItem item)
+            {
+                HideTabDropIndicator();
+                return;
+            }
+            x = item.TranslatePoint(new Point(0, 0), SessionTabs).X - 1;
+        }
+
+        var point = SessionTabs.TranslatePoint(new Point(x, 0), TabBarGrid);
+        TabDropIndicator.Margin = new Thickness(point.X - TabDropIndicator.Width / 2, 0, 0, 0);
+        TabDropIndicator.Visibility = Visibility.Visible;
+    }
+
+    private void HideTabDropIndicator() => TabDropIndicator.Visibility = Visibility.Collapsed;
+
+    private void UpdateSessionTabAutoScroll(double x)
+    {
+        if (FindVisualChild<ScrollViewer>(SessionTabs) is not { } scrollViewer ||
+            scrollViewer.ScrollableWidth <= 0.5)
+        {
+            StopSessionTabAutoScroll();
+            return;
+        }
+
+        var direction = 0;
+        if (x < 28 && scrollViewer.HorizontalOffset > 0.5) direction = -1;
+        else if (x > SessionTabs.ActualWidth - 28 &&
+                 scrollViewer.HorizontalOffset < scrollViewer.ScrollableWidth - 0.5) direction = 1;
+
+        if (direction == 0)
+        {
+            StopSessionTabAutoScroll();
+            return;
+        }
+
+        _sessionTabAutoScrollDirection = direction;
+        if (!_sessionTabAutoScrollTimer.IsEnabled) _sessionTabAutoScrollTimer.Start();
+    }
+
+    private void AutoScrollSessionTabs()
+    {
+        if (!_sessionTabDragActive)
+        {
+            StopSessionTabAutoScroll();
+            return;
+        }
+
+        if (FindVisualChild<ScrollViewer>(SessionTabs) is not { } scrollViewer) return;
+        var target = Math.Clamp(
+            scrollViewer.HorizontalOffset + _sessionTabAutoScrollDirection * 14,
+            0,
+            scrollViewer.ScrollableWidth);
+        if (Math.Abs(target - scrollViewer.HorizontalOffset) < 0.1)
+        {
+            StopSessionTabAutoScroll();
+            return;
+        }
+
+        scrollViewer.ScrollToHorizontalOffset(target);
+        ShowTabDropIndicator(GetSessionInsertIndex(_sessionTabDragPosition));
+    }
+
+    private void StopSessionTabAutoScroll()
+    {
+        _sessionTabAutoScrollTimer.Stop();
+        _sessionTabAutoScrollDirection = 0;
     }
 
     private async void Reconnect_Click(object sender, RoutedEventArgs e)
@@ -1554,6 +1745,17 @@ public partial class MainWindow : Window
         {
             if (current is T result) return result;
             current = VisualTreeHelper.GetParent(current);
+        }
+        return null;
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T result) return result;
+            if (FindVisualChild<T>(child) is { } nested) return nested;
         }
         return null;
     }

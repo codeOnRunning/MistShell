@@ -598,6 +598,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public event Action<SessionViewModel, byte[]>? DataReceived;
     public event Action<SessionViewModel, string>? SessionDisconnected;
 
+    /// <summary>
+    /// Moves a session tab to <paramref name="insertIndex"/>, where the index is the position
+    /// in the current list before which the tab should be inserted (0..Count).
+    /// </summary>
+    public void MoveSession(SessionViewModel session, int insertIndex)
+    {
+        var oldIndex = Sessions.IndexOf(session);
+        if (oldIndex < 0) return;
+        if (insertIndex > oldIndex) insertIndex--;
+        insertIndex = Math.Clamp(insertIndex, 0, Sessions.Count - 1);
+        if (insertIndex == oldIndex) return;
+        Sessions.Move(oldIndex, insertIndex);
+        SelectedSession = session;
+    }
+
     public void RemoveSession(SessionViewModel session)
     {
         session.Dispose();

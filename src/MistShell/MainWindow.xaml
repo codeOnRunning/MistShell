@@ -355,7 +355,7 @@
 
                     <Border Grid.Row="0" Background="{DynamicResource SurfaceBrush}"
                             BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
-                        <Grid>
+                        <Grid x:Name="TabBarGrid">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -364,7 +364,15 @@
                                      SelectedItem="{Binding SelectedSession}"
                                      ScrollViewer.HorizontalScrollBarVisibility="Auto"
                                      ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                                     BorderThickness="0" Background="Transparent" Margin="7,4,0,0">
+                                     ScrollViewer.CanContentScroll="False"
+                                     BorderThickness="0" Background="Transparent" Margin="7,4,0,0"
+                                     AllowDrop="True"
+                                     PreviewMouseLeftButtonDown="SessionTabs_PreviewMouseLeftButtonDown"
+                                     PreviewMouseLeftButtonUp="SessionTabs_PreviewMouseLeftButtonUp"
+                                     PreviewMouseMove="SessionTabs_PreviewMouseMove"
+                                     DragOver="SessionTabs_DragOver"
+                                     DragLeave="SessionTabs_DragLeave"
+                                     Drop="SessionTabs_Drop">
                                 <ListBox.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <StackPanel Orientation="Horizontal" />
@@ -416,6 +424,10 @@
                             </ListBox>
                             <Button Grid.Column="1" Content="&#xE710;" Style="{StaticResource IconButton}" Margin="3,4,7,0"
                                     Width="28" Height="28" ToolTip="新建连接" Click="NewConnection_Click" />
+                            <Border x:Name="TabDropIndicator" Width="2" Height="23" CornerRadius="1"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    Background="{DynamicResource AccentBrush}" Visibility="Collapsed"
+                                    IsHitTestVisible="False" Panel.ZIndex="10" />
                         </Grid>
                     </Border>
 

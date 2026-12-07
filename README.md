@@ -21,7 +21,7 @@
 
 ### SSH 终端
 
-- 多标签会话，标签自动编号避免重名
+- 多标签会话，标签自动编号避免重名；支持拖动调整标签顺序
 - ANSI/VT 终端、256 色/真彩色、UTF-8 中文
 - 终端尺寸跟随窗口变化
 - 终端字体可选：内置 JetBrains Mono、Cascadia Mono，另有 Cascadia Code、Consolas、Courier New、Lucida Console、微软雅黑
