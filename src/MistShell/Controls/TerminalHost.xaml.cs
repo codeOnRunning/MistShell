@@ -338,7 +338,8 @@ public partial class TerminalHost : UserControl, IDisposable
             menuBorder = _palette.Border,
             menuHover = _palette.SurfaceHover,
             menuText = _palette.TextPrimary,
-            selection = _palette.TerminalSelection
+            selection = _palette.TerminalSelection,
+            accent = _palette.Accent
         });
     }
 

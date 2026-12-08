@@ -59,11 +59,14 @@
                     </WrapPanel>
 
                     <TextBlock Text="终端文字颜色" Style="{StaticResource FieldLabel}" Margin="2,15,0,6" />
-                    <TextBlock Text="点击色块选择；只影响没有 ANSI 颜色的普通文字，zsh 的彩色输出不会被覆盖。"
+                    <TextBlock Text="点击色块选择；也可以打开调色板直观选择任意颜色，不需要记颜色编码。"
                                Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="2,0,0,7" />
                     <StackPanel Orientation="Horizontal" Margin="2,0,0,7">
                         <Button Content="跟随主题" Style="{StaticResource GhostButton}" Height="28" Padding="8,2"
                                 Click="ClearForeground_Click" />
+                        <Button Content="自定义颜色…" Style="{StaticResource GhostButton}" Height="28" Padding="10,2"
+                                Margin="8,0,0,0" Click="PickCustomForeground_Click"
+                                ToolTip="打开调色板，鼠标点选即可" />
                     </StackPanel>
                     <WrapPanel x:Name="ForegroundSwatchPanel" Margin="0,0,0,7" />
                     <TextBox x:Name="TerminalForegroundBox" MinHeight="32" Padding="9,6"

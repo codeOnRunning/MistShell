@@ -256,6 +256,32 @@ public partial class SettingsWindow : Window
         UpdateForegroundSwatchSelection();
     }
 
+    private void PickCustomForeground_Click(object sender, RoutedEventArgs e)
+    {
+        var current = ParseColor(TerminalForegroundBox.Text)
+                      ?? ParseColor(ThemeManager.Current.TerminalForeground)
+                      ?? Colors.Black;
+        var dialog = new ColorPickerDialog(current) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        var color = dialog.SelectedColor;
+        TerminalForegroundBox.Text = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+    }
+
+    private static Color? ParseColor(string? text)
+    {
+        var value = (text ?? "").Trim();
+        if (value.Length == 6) value = "#" + value;
+        if (value.Length != 7 || value[0] != '#') return null;
+        try
+        {
+            return ColorConverter.ConvertFromString(value) is Color color ? color : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private void Shortcuts_Click(object sender, RoutedEventArgs e)
     {
         new ShortcutHelpWindow { Owner = this }.ShowDialog();

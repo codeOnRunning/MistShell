@@ -22,6 +22,7 @@
   --menu-border: #D1CBC0;
   --menu-hover: #E2DED5;
   --menu-text: #2B2F33;
+  --term-accent: #3D7C73;
 }
 
 * { box-sizing: border-box; }
@@ -86,8 +87,9 @@ html, body {
 
 #terminal-stack.layout-two .term-wrap.active,
 #terminal-stack.layout-four .term-wrap.active {
-  outline: 1px solid var(--menu-border);
-  outline-offset: -2px;
+  outline: 2px solid var(--term-accent);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 1px var(--term-accent);
 }
 
 .term-wrap .xterm {

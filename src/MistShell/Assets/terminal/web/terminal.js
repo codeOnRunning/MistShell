@@ -456,7 +456,7 @@
     }
   }
 
-  function applyTheme(theme, background, menuBackground, menuBorder, menuHover, menuText, selection) {
+  function applyTheme(theme, background, menuBackground, menuBorder, menuHover, menuText, selection, accent) {
     currentTheme = theme;
     document.documentElement.style.setProperty('--term-bg', background);
     document.documentElement.style.setProperty('--menu-bg', menuBackground);
@@ -464,6 +464,7 @@
     document.documentElement.style.setProperty('--menu-hover', menuHover);
     document.documentElement.style.setProperty('--menu-text', menuText);
     document.documentElement.style.setProperty('--term-selection', selection);
+    if (accent) document.documentElement.style.setProperty('--term-accent', accent);
     for (const record of sessions.values()) {
       record.term.options.theme = Object.assign({}, theme);
       try {
@@ -759,7 +760,8 @@
         break;
       case 'theme':
         applyTheme(message.theme, message.background, message.menuBackground,
-          message.menuBorder, message.menuHover, message.menuText, message.selection);
+          message.menuBorder, message.menuHover, message.menuText, message.selection,
+          message.accent);
         break;
       case 'fontSize':
         applyFontSize(message.fontSize);
