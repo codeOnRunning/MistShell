@@ -907,7 +907,8 @@
                                             <ColumnDefinition Width="56" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="进程" FontSize="9.5" Foreground="{DynamicResource TextMutedBrush}" />
-                                        <TextBlock Grid.Column="1" Text="CPU" FontSize="9.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Right" />
+                                        <TextBlock Grid.Column="1" Text="CPU" FontSize="9.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Right"
+                                                   ToolTip="进程占用单核百分比（100% = 1 个逻辑核心），与 top 的实时 %CPU 一致" />
                                         <TextBlock Grid.Column="2" Text="内存" FontSize="9.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Right" />
                                     </Grid>
                                     <ItemsControl ItemsSource="{Binding SelectedSession.Monitor.TopProcesses}">

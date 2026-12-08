@@ -59,7 +59,7 @@
                     </WrapPanel>
 
                     <TextBlock Text="终端文字颜色" Style="{StaticResource FieldLabel}" Margin="2,15,0,6" />
-                    <TextBlock Text="点击色块选择；也可以打开调色板直观选择任意颜色，不需要记颜色编码。"
+                    <TextBlock Text="点击色块选择，或打开调色板直观选择任意颜色，不需要记颜色编码。这里是全局默认；单个终端可右键单独设置。"
                                Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="2,0,0,7" />
                     <StackPanel Orientation="Horizontal" Margin="2,0,0,7">
                         <Button Content="跟随主题" Style="{StaticResource GhostButton}" Height="28" Padding="8,2"

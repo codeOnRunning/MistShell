@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using MistShell.Models;
 
 namespace MistShell.Services;
@@ -6,6 +7,15 @@ namespace MistShell.Services;
 public sealed class SystemMonitor
 {
     private NetworkSample? _previousNetwork;
+    private Dictionary<int, long> _previousProcessTicks = new();
+    private DateTime? _previousProcessSampleTime;
+
+    public void ResetSampling()
+    {
+        _previousNetwork = null;
+        _previousProcessTicks = new Dictionary<int, long>();
+        _previousProcessSampleTime = null;
+    }
 
     public async Task<SystemMetrics> CollectAsync(SshSession session, CancellationToken cancellationToken = default)
     {
@@ -18,7 +28,9 @@ echo "@@MEM"; cat /proc/meminfo 2>/dev/null
 echo "@@DISK"; df -Pk / 2>/dev/null | tail -n 1
 echo "@@NET"; cat /proc/net/dev 2>/dev/null
 echo "@@HOST"; hostname 2>/dev/null
-echo "@@TOP"; ps -ww -eo pid=,pcpu=,pmem=,rss=,args= --sort=-pcpu 2>/dev/null | head -n 51
+echo "@@CLK"; getconf CLK_TCK 2>/dev/null || echo 100
+echo "@@PSTAT"; for p in /proc/[0-9]*/stat; do [ -r "$p" ] && cat "$p"; done 2>/dev/null
+echo "@@TOP"; ps -ww -eo pid=,pcpu=,pmem=,rss=,args= --sort=-pcpu 2>/dev/null
 '
 """;
         var result = await session.RunCommandAsync(command, TimeSpan.FromSeconds(15), cancellationToken);
@@ -98,15 +110,53 @@ echo "@@TOP"; ps -ww -eo pid=,pcpu=,pmem=,rss=,args= --sort=-pcpu 2>/dev/null | 
         if (sections.TryGetValue("HOST", out var host) && host.Count > 0)
             metrics.HostName = host[0].Trim();
 
+        var clockTicks = 100L;
+        if (sections.TryGetValue("CLK", out var clock) && clock.Count > 0)
+            long.TryParse(clock[0].Trim(), out clockTicks);
+        if (clockTicks <= 0) clockTicks = 100;
+
+        var currentProcessTicks = new Dictionary<int, long>();
+        if (sections.TryGetValue("PSTAT", out var processStat))
+        {
+            foreach (var line in processStat)
+            {
+                var match = Regex.Match(line, @"^(\d+)\s+\(.*\)\s+(.+)$");
+                if (!match.Success || !int.TryParse(match.Groups[1].Value, out var processPid)) continue;
+                var statFields = match.Groups[2].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (statFields.Length < 13) continue;
+                if (!long.TryParse(statFields[11], out var userTicks) ||
+                    !long.TryParse(statFields[12], out var systemTicks)) continue;
+                currentProcessTicks[processPid] = userTicks + systemTicks;
+            }
+        }
+
+        var elapsedSeconds = _previousProcessSampleTime is DateTime previousTime
+            ? (now - previousTime).TotalSeconds
+            : 0;
+        var processCpu = new Dictionary<int, double>();
+        if (elapsedSeconds > 0.05 && _previousProcessTicks.Count > 0)
+        {
+            foreach (var (processPid, ticks) in currentProcessTicks)
+            {
+                if (!_previousProcessTicks.TryGetValue(processPid, out var previousTicks)) continue;
+                var deltaTicks = ticks - previousTicks;
+                if (deltaTicks < 0) continue;
+                processCpu[processPid] = deltaTicks * 100d / (elapsedSeconds * clockTicks);
+            }
+        }
+        _previousProcessTicks = currentProcessTicks;
+        _previousProcessSampleTime = now;
+
         if (sections.TryGetValue("TOP", out var top))
         {
+            var processes = new List<ProcessMetric>();
             foreach (var line in top)
             {
                 var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 if (parts.Length < 5) continue;
                 if (!int.TryParse(parts[0], out var pid)) continue;
                 if (!long.TryParse(parts[3], out var rssKb)) rssKb = 0;
-                metrics.TopProcesses.Add(new ProcessMetric
+                processes.Add(new ProcessMetric
                 {
                     Pid = pid,
                     Name = string.Join(' ', parts.Skip(4)),
@@ -114,8 +164,19 @@ echo "@@TOP"; ps -ww -eo pid=,pcpu=,pmem=,rss=,args= --sort=-pcpu 2>/dev/null | 
                     MemoryPercent = ParseDouble(parts[2]),
                     MemoryBytes = rssKb * 1024
                 });
-                if (metrics.TopProcesses.Count >= 50) break;
             }
+
+            if (processCpu.Count > 0)
+            {
+                foreach (var process in processes)
+                {
+                    if (processCpu.TryGetValue(process.Pid, out var cpuPercent))
+                        process.CpuPercent = cpuPercent;
+                }
+            }
+
+            foreach (var process in processes.OrderByDescending(process => process.CpuPercent).Take(50))
+                metrics.TopProcesses.Add(process);
         }
 
         return metrics;

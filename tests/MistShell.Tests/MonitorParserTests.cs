@@ -85,4 +85,33 @@ mistshell-test
         Assert.Contains("GB", viewModel.MemoryDetail);
         Assert.Equal("12.1 MB", viewModel.TopProcesses[0].MemoryText);
     }
+
+    [Fact]
+    public void CalculatesProcessCpuFromTickDelta()
+    {
+        const string first = """
+        @@CLK
+        100
+        @@PSTAT
+        1000 (nginx) S 1 2 3 4 5 6 7 8 9 10 100 50 0 0
+        @@TOP
+        1000 1.0 2.0 1024 nginx
+        """;
+        const string second = """
+        @@CLK
+        100
+        @@PSTAT
+        1000 (nginx) S 1 2 3 4 5 6 7 8 9 10 150 80 0 0
+        @@TOP
+        1000 1.0 2.0 1024 nginx
+        """;
+        var monitor = new SystemMonitor();
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var firstMetrics = monitor.Parse(first, start);
+        var secondMetrics = monitor.Parse(second, start.AddSeconds(1));
+
+        Assert.Single(firstMetrics.TopProcesses);
+        Assert.Equal(1.0, firstMetrics.TopProcesses[0].CpuPercent, 1);
+        Assert.Equal(80.0, secondMetrics.TopProcesses[0].CpuPercent, 1);
+    }
 }

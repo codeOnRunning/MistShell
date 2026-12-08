@@ -111,6 +111,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     {
         if (_session is null || IsActive) return;
         IsActive = true;
+        _monitor.ResetSampling();
         _loopCts = new CancellationTokenSource();
         _loopTask = RunLoopAsync(_loopCts.Token);
         await Task.CompletedTask;

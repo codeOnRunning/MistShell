@@ -16,6 +16,8 @@ public partial class TerminalHost : UserControl, IDisposable
     private readonly ConcurrentQueue<string> _pending = new();
     private readonly ConcurrentDictionary<string, (int Cols, int Rows)> _sessionSizes = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<(int Cols, int Rows)>> _sizeWaiters = new();
+    private readonly ConcurrentDictionary<string, double> _sessionFontSizes = new();
+    private readonly ConcurrentDictionary<string, string> _sessionForegrounds = new();
     private readonly TaskCompletionSource<bool> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _initLock = new();
     private Task? _initTask;
@@ -49,8 +51,10 @@ public partial class TerminalHost : UserControl, IDisposable
     public event Action<string, string>? TitleChanged;
     public event Action<string, string>? CwdChanged;
     public event Action<string, string>? CommandLineSubmitted;
-    public event Action<int>? FontSizeChanged;
+    public event Action<string, int>? FontSizeChanged;
     public event Action<string>? SessionFocused;
+    public event Action<string>? SessionColorRequested;
+    public event Action<string>? SessionColorResetRequested;
 
     public Task EnsureInitializedAsync()
     {
@@ -181,12 +185,22 @@ public partial class TerminalHost : UserControl, IDisposable
                     }
                     break;
                 case "fontSizeChanged":
-                    if (root.TryGetProperty("fontSize", out var fontElement))
+                    if (root.TryGetProperty("sessionId", out var fontSessionId) &&
+                        root.TryGetProperty("fontSize", out var fontElement))
                     {
                         var size = Math.Clamp(fontElement.GetDouble(), 10, 26);
-                        _fontSize = size;
-                        FontSizeChanged?.Invoke((int)Math.Round(size));
+                        var sessionId = fontSessionId.GetString() ?? "";
+                        if (sessionId.Length > 0) _sessionFontSizes[sessionId] = size;
+                        FontSizeChanged?.Invoke(sessionId, (int)Math.Round(size));
                     }
+                    break;
+                case "sessionColorRequest":
+                    if (root.TryGetProperty("sessionId", out var colorSessionId))
+                        SessionColorRequested?.Invoke(colorSessionId.GetString() ?? "");
+                    break;
+                case "sessionColorReset":
+                    if (root.TryGetProperty("sessionId", out var resetSessionId))
+                        SessionColorResetRequested?.Invoke(resetSessionId.GetString() ?? "");
                     break;
                 case "focusSession":
                     if (root.TryGetProperty("sessionId", out var focusElement))
@@ -210,7 +224,7 @@ public partial class TerminalHost : UserControl, IDisposable
         {
             type = "create",
             sessionId,
-            fontSize = _fontSize,
+            fontSize = _sessionFontSizes.TryGetValue(sessionId, out var sessionFontSize) ? sessionFontSize : _fontSize,
             scrollback = _scrollback,
             fontFamily = TerminalFonts.BuildCssStack(_fontFamily),
             lineHeight = _lineHeight
@@ -251,6 +265,8 @@ public partial class TerminalHost : UserControl, IDisposable
     public void CloseSession(string sessionId)
     {
         _sessionSizes.TryRemove(sessionId, out _);
+        _sessionFontSizes.TryRemove(sessionId, out _);
+        _sessionForegrounds.TryRemove(sessionId, out _);
         if (_sizeWaiters.TryRemove(sessionId, out var waiter))
             waiter.TrySetResult((120, 32));
         SendRaw(new { type = "close", sessionId });
@@ -295,7 +311,28 @@ public partial class TerminalHost : UserControl, IDisposable
     public void SetFontSize(double size)
     {
         _fontSize = Math.Clamp(size, 10, 26);
-        SendFontSettings();
+        _sessionFontSizes.Clear();
+        SendFontSettings(true);
+    }
+
+    public string GetSessionForeground(string sessionId)
+        => _sessionForegrounds.TryGetValue(sessionId, out var color)
+            ? color
+            : (_customForeground ?? _palette.TerminalForeground);
+
+    public void SetSessionForeground(string sessionId, string? color)
+    {
+        var reset = string.IsNullOrWhiteSpace(color);
+        if (reset) _sessionForegrounds.TryRemove(sessionId, out _);
+        else _sessionForegrounds[sessionId] = color!;
+        if (!_ready.Task.IsCompleted) return;
+        SendRaw(new
+        {
+            type = "sessionTheme",
+            sessionId,
+            reset,
+            theme = ThemeManager.GetTerminalTheme(_palette, reset ? null : color)
+        });
     }
 
     public void SetFontFamily(string family)
@@ -315,14 +352,15 @@ public partial class TerminalHost : UserControl, IDisposable
         _scrollback = Math.Clamp(lines, 500, 10000);
     }
 
-    private void SendFontSettings()
+    private void SendFontSettings(bool resetSessionSizes = false)
     {
         SendRaw(new
         {
             type = "font",
             fontFamily = TerminalFonts.BuildCssStack(_fontFamily),
             fontSize = _fontSize,
-            lineHeight = _lineHeight
+            lineHeight = _lineHeight,
+            resetSessionSizes
         });
     }
 
@@ -341,6 +379,16 @@ public partial class TerminalHost : UserControl, IDisposable
             selection = _palette.TerminalSelection,
             accent = _palette.Accent
         });
+        foreach (var (sessionId, foreground) in _sessionForegrounds)
+        {
+            SendRaw(new
+            {
+                type = "sessionTheme",
+                sessionId,
+                reset = false,
+                theme = ThemeManager.GetTerminalTheme(_palette, foreground)
+            });
+        }
     }
 
     private void SendRaw(object payload)

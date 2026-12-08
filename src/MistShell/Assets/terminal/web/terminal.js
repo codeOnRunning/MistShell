@@ -2,6 +2,8 @@
   'use strict';
 
   const sessions = new Map();
+  const sessionFontSizes = new Map();
+  const sessionForegrounds = new Map();
   let activeId = null;
   let layoutMode = 'single';
   let visibleIds = [];
@@ -17,6 +19,7 @@
   let searchCaseSensitive = false;
   let searchSessionId = null;
   let searchComposing = false;
+  let menuSessionId = null;
 
   const stack = document.getElementById('terminal-stack');
   const menu = document.getElementById('context-menu');
@@ -107,7 +110,7 @@
 
     const term = new Terminal({
       fontFamily: fontFamily || currentFontFamily,
-      fontSize: fontSize || currentFontSize,
+      fontSize: sessionFontSizes.has(id) ? sessionFontSizes.get(id) : (fontSize || currentFontSize),
       lineHeight: lineHeight || currentLineHeight,
       letterSpacing: 0,
       scrollback: scrollback || currentScrollback,
@@ -446,6 +449,8 @@
     try { record.term.dispose(); } catch (_) { }
     record.wrapper.remove();
     sessions.delete(id);
+    sessionFontSizes.delete(id);
+    sessionForegrounds.delete(id);
     visibleIds = visibleIds.filter(function (sessionId) { return sessionId !== id; });
     if (activeId === id) {
       activeId = sessions.size ? sessions.keys().next().value : null;
@@ -465,8 +470,11 @@
     document.documentElement.style.setProperty('--menu-text', menuText);
     document.documentElement.style.setProperty('--term-selection', selection);
     if (accent) document.documentElement.style.setProperty('--term-accent', accent);
-    for (const record of sessions.values()) {
-      record.term.options.theme = Object.assign({}, theme);
+    for (const [sessionId, record] of sessions) {
+      const foreground = sessionForegrounds.get(sessionId);
+      record.term.options.theme = foreground
+        ? Object.assign({}, theme, { foreground: foreground, brightWhite: foreground })
+        : Object.assign({}, theme);
       try {
         if (record.term.clearTextureAtlas) record.term.clearTextureAtlas();
         record.term.refresh(0, Math.max(0, record.term.rows - 1));
@@ -486,8 +494,23 @@
     if (searchVisible && searchInput.value) runSearch('next', false);
   }
 
+  function applySessionTheme(sessionId, theme, reset) {
+    const record = sessions.get(sessionId);
+    if (!record) return;
+    if (reset) sessionForegrounds.delete(sessionId);
+    else if (theme && theme.foreground) sessionForegrounds.set(sessionId, theme.foreground);
+    record.term.options.theme = Object.assign({}, theme);
+    try {
+      if (record.term.clearTextureAtlas) record.term.clearTextureAtlas();
+      record.term.refresh(0, Math.max(0, record.term.rows - 1));
+      record.fit.fit();
+      scrollToBottom(record);
+    } catch (_) { }
+  }
+
   function applyFontSize(size) {
     currentFontSize = size;
+    sessionFontSizes.clear();
     for (const record of sessions.values()) {
       record.term.options.fontSize = size;
       try { record.fit.fit(); } catch (_) { }
@@ -495,13 +518,23 @@
     }
   }
 
-  function applyFont(fontFamily, fontSize, lineHeight) {
+  function applySessionFontSize(id, size) {
+    const record = sessions.get(id);
+    if (!record) return;
+    sessionFontSizes.set(id, size);
+    record.term.options.fontSize = size;
+    try { record.fit.fit(); } catch (_) { }
+    scrollToBottom(record);
+  }
+
+  function applyFont(fontFamily, fontSize, lineHeight, resetSessionSizes) {
     if (fontFamily) currentFontFamily = fontFamily;
     if (fontSize) currentFontSize = fontSize;
     if (lineHeight) currentLineHeight = lineHeight;
-    for (const record of sessions.values()) {
+    if (resetSessionSizes) sessionFontSizes.clear();
+    for (const [sessionId, record] of sessions) {
       record.term.options.fontFamily = currentFontFamily;
-      record.term.options.fontSize = currentFontSize;
+      record.term.options.fontSize = sessionFontSizes.get(sessionId) ?? currentFontSize;
       record.term.options.lineHeight = currentLineHeight;
       try { record.fit.fit(); } catch (_) { }
       scrollToBottom(record);
@@ -572,7 +605,9 @@
   }
 
   document.addEventListener('contextmenu', function (event) {
-    if (!event.target.closest('.term-wrap')) return;
+    const wrapper = event.target.closest('.term-wrap');
+    if (!wrapper) return;
+    menuSessionId = wrapper.dataset.sessionId || activeId;
     event.preventDefault();
     showMenu(event.clientX, event.clientY);
   });
@@ -589,16 +624,35 @@
     }
   }, true);
 
-  stack.addEventListener('pointerdown', function (event) {
-    if (layoutMode === 'single' || event.button !== 0 || event.target !== stack) return;
+  function dividerDirectionAt(event) {
+    if (layoutMode === 'single') return '';
     const rect = stack.getBoundingClientRect();
+    if (rect.width <= 1 || rect.height <= 1) return '';
     const x = (event.clientX - rect.left) / rect.width;
     const y = (event.clientY - rect.top) / rect.height;
-    const resizingColumn = Math.abs(x - gridColumnRatio) < 0.012;
-    const resizingRow = layoutMode === 'four' && Math.abs(y - gridRowRatio) < 0.02;
-    if (!resizingColumn && !resizingRow) return;
+    if (Math.abs(x - gridColumnRatio) < 0.018) return 'col-resize';
+    if (layoutMode === 'four' && Math.abs(y - gridRowRatio) < 0.025) return 'row-resize';
+    return '';
+  }
+
+  stack.addEventListener('pointermove', function (event) {
+    const direction = dividerDirectionAt(event);
+    document.body.style.cursor = direction;
+  });
+
+  stack.addEventListener('pointerleave', function () {
+    if (!document.body.style.cursor) return;
+    document.body.style.cursor = '';
+  });
+
+  stack.addEventListener('pointerdown', function (event) {
+    const direction = dividerDirectionAt(event);
+    if (!direction || event.button !== 0) return;
 
     event.preventDefault();
+    event.stopPropagation();
+    const rect = stack.getBoundingClientRect();
+    const resizingColumn = direction === 'col-resize';
     const startX = event.clientX;
     const startY = event.clientY;
     const startColumnRatio = gridColumnRatio;
@@ -607,8 +661,7 @@
       if (resizingColumn) {
         gridColumnRatio = Math.min(0.8, Math.max(0.2,
           startColumnRatio + (moveEvent.clientX - startX) / rect.width));
-      }
-      if (resizingRow) {
+      } else {
         gridRowRatio = Math.min(0.8, Math.max(0.2,
           startRowRatio + (moveEvent.clientY - startY) / rect.height));
       }
@@ -624,7 +677,7 @@
     }
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
-    document.body.style.cursor = resizingColumn ? 'col-resize' : 'row-resize';
+    document.body.style.cursor = direction;
   });
 
   window.addEventListener('blur', hideMenu);
@@ -704,11 +757,15 @@
     const now = Date.now();
     if (now - lastFontWheelAt < 60) return;
     lastFontWheelAt = now;
+    const wrapper = event.target.closest('.term-wrap');
+    const sessionId = wrapper ? wrapper.dataset.sessionId : null;
+    if (!sessionId) return;
     const direction = event.deltaY < 0 ? 1 : event.deltaY > 0 ? -1 : 0;
-    const next = Math.min(26, Math.max(10, currentFontSize + direction));
-    if (!direction || next === currentFontSize) return;
-    applyFontSize(next);
-    send({ type: 'fontSizeChanged', fontSize: next });
+    const baseSize = sessionFontSizes.has(sessionId) ? sessionFontSizes.get(sessionId) : currentFontSize;
+    const next = Math.min(26, Math.max(10, baseSize + direction));
+    if (!direction || next === baseSize) return;
+    applySessionFontSize(sessionId, next);
+    send({ type: 'fontSizeChanged', sessionId: sessionId, fontSize: next });
   }, { passive: false });
 
   if (window.ResizeObserver) {
@@ -724,6 +781,10 @@
     else if (action === 'selectall') {
       const record = sessions.get(activeId);
       if (record) { record.term.selectAll(); record.term.focus(); }
+    } else if (action === 'session-color') {
+      send({ type: 'sessionColorRequest', sessionId: menuSessionId || activeId });
+    } else if (action === 'session-color-reset') {
+      send({ type: 'sessionColorReset', sessionId: menuSessionId || activeId });
     } else if (action === 'search') openSearch();
     else if (action === 'clear') clearSession(activeId);
     hideMenu();
@@ -763,11 +824,14 @@
           message.menuBorder, message.menuHover, message.menuText, message.selection,
           message.accent);
         break;
+      case 'sessionTheme':
+        applySessionTheme(message.sessionId, message.theme, message.reset === true);
+        break;
       case 'fontSize':
         applyFontSize(message.fontSize);
         break;
       case 'font':
-        applyFont(message.fontFamily, message.fontSize, message.lineHeight);
+        applyFont(message.fontFamily, message.fontSize, message.lineHeight, message.resetSessionSizes === true);
         break;
       case 'search':
         openSearch();

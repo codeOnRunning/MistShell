@@ -20,7 +20,6 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel;
     private readonly HashSet<string> _closingSessions = new(StringComparer.Ordinal);
-    private readonly DispatcherTimer _fontSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private ConnectionProfile? _contextProfile;
     private SessionViewModel? _lastActiveSession;
     private bool _disposed;
@@ -67,11 +66,8 @@ public partial class MainWindow : Window
         TerminalView.CommandLineSubmitted += OnTerminalCommandLine;
         TerminalView.FontSizeChanged += OnTerminalFontSizeChanged;
         TerminalView.SessionFocused += OnTerminalSessionFocused;
-        _fontSaveTimer.Tick += (_, _) =>
-        {
-            _fontSaveTimer.Stop();
-            _viewModel.SaveSettings();
-        };
+        TerminalView.SessionColorRequested += OnTerminalSessionColorRequested;
+        TerminalView.SessionColorResetRequested += OnTerminalSessionColorResetRequested;
         _sessionTabAutoScrollTimer.Tick += (_, _) => AutoScrollSessionTabs();
         ConnectionList.ContextMenuOpening += ConnectionList_ContextMenuOpening;
 
@@ -285,11 +281,41 @@ public partial class MainWindow : Window
         // user's connection name stays stable. Kept for future status display.
     }
 
-    private void OnTerminalFontSizeChanged(int size)
+    private void OnTerminalFontSizeChanged(string sessionId, int size)
     {
-        _viewModel.Settings.TerminalFontSize = Math.Clamp(size, 10, 26);
-        _fontSaveTimer.Stop();
-        _fontSaveTimer.Start();
+        // Ctrl + wheel adjusts only the pane under the cursor; keep the
+        // application-wide default untouched.
+    }
+
+    private void OnTerminalSessionColorRequested(string sessionId)
+    {
+        var session = _viewModel.Sessions.FirstOrDefault(item => item.Id == sessionId);
+        if (session is null) return;
+        var current = ParseColorHex(TerminalView.GetSessionForeground(sessionId))
+                      ?? ParseColorHex(ThemeManager.Current.TerminalForeground)
+                      ?? Colors.Black;
+        var dialog = new ColorPickerDialog(current) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        var color = dialog.SelectedColor;
+        TerminalView.SetSessionForeground(sessionId, $"#{color.R:X2}{color.G:X2}{color.B:X2}");
+    }
+
+    private void OnTerminalSessionColorResetRequested(string sessionId)
+        => TerminalView.SetSessionForeground(sessionId, null);
+
+    private static Color? ParseColorHex(string? text)
+    {
+        var value = (text ?? "").Trim();
+        if (value.Length == 6) value = "#" + value;
+        if (value.Length != 7 || value[0] != '#') return null;
+        try
+        {
+            return ColorConverter.ConvertFromString(value) is Color color ? color : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private void OnSessionDataReceived(SessionViewModel session, byte[] data)
