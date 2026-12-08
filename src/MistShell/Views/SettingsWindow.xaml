@@ -112,6 +112,35 @@
                         </StackPanel>
                     </Border>
 
+                    <TextBlock Text="监控" Style="{StaticResource SectionTitle}" Margin="0,18,0,8" />
+                    <Grid Margin="2,0,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="进程显示数量" FontSize="12" />
+                            <TextBlock Text="控制监控面板中显示的进程条数。" Style="{StaticResource MutedText}"
+                                       Margin="0,2,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ComboBox x:Name="MonitorTopCombo" Grid.Column="1" Width="96" Height="30" VerticalAlignment="Center">
+                            <ComboBoxItem Content="5" Tag="5" />
+                            <ComboBoxItem Content="10" Tag="10" />
+                            <ComboBoxItem Content="15" Tag="15" />
+                            <ComboBoxItem Content="20" Tag="20" />
+                            <ComboBoxItem Content="30" Tag="30" />
+                        </ComboBox>
+                    </Grid>
+                    <TextBlock Text="内存显示" FontSize="12" Margin="2,13,0,0" />
+                    <WrapPanel Margin="2,7,0,0">
+                        <RadioButton x:Name="MemoryPercentRadio" Content="百分比" Style="{StaticResource ChoiceRadio}"
+                                     GroupName="MonitorMemory" MinWidth="82" Margin="0,0,7,0" />
+                        <RadioButton x:Name="MemoryBytesRadio" Content="MB / GB" Style="{StaticResource ChoiceRadio}"
+                                     GroupName="MonitorMemory" MinWidth="82" />
+                    </WrapPanel>
+                    <TextBlock Text="同时作用于内存卡片和进程列表的内存列。" Style="{StaticResource MutedText}"
+                               Margin="2,5,0,0" TextWrapping="Wrap" />
+
                     <Border Style="{StaticResource CardBorder}" Padding="12,9" Margin="0,12,0,0">
                         <Grid>
                             <Grid.ColumnDefinitions>

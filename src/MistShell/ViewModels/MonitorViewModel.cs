@@ -30,6 +30,9 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     private string _hostName = "";
     private long _latencyMs;
     private int _intervalSeconds = 3;
+    private int _topProcessCount = 10;
+    private bool _memoryAsPercent = true;
+    private SystemMetrics? _lastMetrics;
     private int _disposed;
 
     public ObservableCollection<ProcessMetric> TopProcesses { get; } = new();
@@ -51,8 +54,12 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     public long LatencyMs { get => _latencyMs; set { if (SetProperty(ref _latencyMs, value)) OnPropertyChanged(nameof(LatencyText)); } }
     public string LatencyText => _latencyMs <= 0 ? "—" : $"{_latencyMs} ms";
     public string CpuText => $"{CpuPercent:0}%";
-    public string MemoryText => $"{MemoryPercent:0}%";
-    public string MemoryDetail => $"已用 {SftpFileItem.FormatSize(MemoryUsed)} / 共 {SftpFileItem.FormatSize(MemoryTotal)}";
+    public string MemoryText => _memoryAsPercent
+        ? $"{MemoryPercent:0}%"
+        : SftpFileItem.FormatSize(MemoryUsed);
+    public string MemoryDetail => _memoryAsPercent
+        ? $"已用 {SftpFileItem.FormatSize(MemoryUsed)} / 共 {SftpFileItem.FormatSize(MemoryTotal)}"
+        : $"占总内存 {MemoryPercent:0}% / 共 {SftpFileItem.FormatSize(MemoryTotal)}";
     public string DiskText => $"{DiskPercent:0}%";
     public string DiskDetail => $"已用 {SftpFileItem.FormatSize(DiskUsed)} / 共 {SftpFileItem.FormatSize(DiskTotal)}";
     public string LastUpdated { get => _lastUpdated; set => SetProperty(ref _lastUpdated, value); }
@@ -60,11 +67,42 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
     public bool IsRefreshing { get => _isRefreshing; set => SetProperty(ref _isRefreshing, value); }
     public bool IsActive { get => _isActive; set => SetProperty(ref _isActive, value); }
+    public int TopProcessCount
+    {
+        get => _topProcessCount;
+        set
+        {
+            var clamped = Math.Clamp(value, 5, 30);
+            if (!SetProperty(ref _topProcessCount, clamped)) return;
+            OnPropertyChanged(nameof(TopProcessTitle));
+            RebuildTopProcesses();
+        }
+    }
+    public string TopProcessTitle => $"进程占用 Top {TopProcessCount}";
+    public bool MemoryAsPercent
+    {
+        get => _memoryAsPercent;
+        set
+        {
+            if (!SetProperty(ref _memoryAsPercent, value)) return;
+            OnPropertiesChanged(nameof(MemoryText), nameof(MemoryDetail));
+            foreach (var process in TopProcesses) process.ShowMemoryAsPercent = value;
+        }
+    }
 
-    public void Attach(SshSession session, bool lowMemoryMode)
+    public void Attach(SshSession session, AppSettings settings)
     {
         _session = session;
-        _intervalSeconds = lowMemoryMode ? 5 : 2;
+        _intervalSeconds = settings.LowMemoryMode ? 5 : 2;
+        _topProcessCount = Math.Clamp(settings.MonitorTopProcessCount, 5, 30);
+        _memoryAsPercent = settings.MonitorMemoryAsPercent;
+    }
+
+    public void Configure(AppSettings settings)
+    {
+        _intervalSeconds = settings.LowMemoryMode ? 5 : 2;
+        TopProcessCount = settings.MonitorTopProcessCount;
+        MemoryAsPercent = settings.MonitorMemoryAsPercent;
     }
 
     public void RaisePrivacyDisplayChanged() => OnPropertyChanged(nameof(DisplayHostName));
@@ -136,6 +174,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
 
     public void Apply(SystemMetrics metrics)
     {
+        _lastMetrics = metrics;
         CpuPercent = metrics.CpuPercent;
         MemoryPercent = metrics.MemoryPercent;
         MemoryUsed = metrics.MemoryUsedBytes;
@@ -150,8 +189,18 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         UptimeText = FormatUptime(metrics.Uptime);
         HostName = metrics.HostName;
 
+        RebuildTopProcesses();
+    }
+
+    private void RebuildTopProcesses()
+    {
         TopProcesses.Clear();
-        foreach (var process in metrics.TopProcesses) TopProcesses.Add(process);
+        if (_lastMetrics is null) return;
+        foreach (var process in _lastMetrics.TopProcesses.Take(_topProcessCount))
+        {
+            process.ShowMemoryAsPercent = _memoryAsPercent;
+            TopProcesses.Add(process);
+        }
     }
 
     private static string FormatUptime(TimeSpan uptime)

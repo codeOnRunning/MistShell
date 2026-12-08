@@ -48,7 +48,7 @@ SwapFree: 1048576 kB
 @@HOST
 mistshell-test
 @@TOP
-  821 nginx 4.2 1.1
+  821 4.2 1.1 12345 nginx: worker process
 """;
     var metrics = new SystemMonitor().Parse(sample, DateTime.UtcNow);
     if (Math.Abs(metrics.CpuPercent - 50) > 0.1) throw new Exception("CPU parse");
@@ -56,6 +56,8 @@ mistshell-test
     if (Math.Abs(metrics.DiskPercent - 50) > 0.1) throw new Exception("disk parse");
     if (metrics.HostName != "mistshell-test") throw new Exception("host parse");
     if (metrics.TopProcesses.Count != 1) throw new Exception("process parse");
+    if (metrics.TopProcesses[0].Name != "nginx: worker process") throw new Exception("process name");
+    if (metrics.TopProcesses[0].MemoryBytes != 12345L * 1024) throw new Exception("process rss");
 });
 
 Check("FinalShell import", () =>
@@ -146,6 +148,9 @@ Check("MainViewModel group and privacy operations", () =>
             foreach (var session in vm.Sessions.ToList()) vm.RemoveSession(session);
             vm.MoveSession(thirdSession, 0);
             if (vm.Sessions.Count != 0) throw new Exception("move session on empty list changed state");
+            vm.IsSidebarCollapsed = true;
+            if (!vm.Settings.SidebarCollapsed) throw new Exception("sidebar collapse setting not saved");
+            vm.IsSidebarCollapsed = false;
             var onlySession = vm.CreateSession(first);
             vm.MoveSession(onlySession, 10);
             if (vm.Sessions.Count != 1 || vm.Sessions[0] != onlySession)

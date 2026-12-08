@@ -3,6 +3,10 @@
 
   const sessions = new Map();
   let activeId = null;
+  let layoutMode = 'single';
+  let visibleIds = [];
+  let gridColumnRatio = 0.5;
+  let gridRowRatio = 0.5;
   let currentFontSize = 14;
   let currentFontFamily = '"JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace';
   let currentLineHeight = 1.25;
@@ -31,6 +35,53 @@
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     return bytes;
+  }
+
+  function visibleSessionIds() {
+    if (layoutMode === 'single') return activeId ? [activeId] : [];
+    return visibleIds;
+  }
+
+  function applyLayoutVisibility() {
+    const ids = visibleSessionIds();
+    for (const [sessionId, record] of sessions) {
+      const index = ids.indexOf(sessionId);
+      record.wrapper.classList.toggle('visible', index >= 0);
+      record.wrapper.style.order = index >= 0 ? String(index) : '';
+    }
+  }
+
+  function fitVisibleSessions() {
+    for (const sessionId of visibleSessionIds()) {
+      const record = sessions.get(sessionId);
+      if (!record) continue;
+      try { record.fit.fit(); } catch (_) { }
+    }
+  }
+
+  function setLayout(mode, sessionIds) {
+    const nextMode = mode === 'two' || mode === 'four' ? mode : 'single';
+    if (nextMode !== layoutMode) {
+      gridColumnRatio = 0.5;
+      gridRowRatio = 0.5;
+    }
+    layoutMode = nextMode;
+    visibleIds = Array.isArray(sessionIds) ? sessionIds.filter(Boolean) : [];
+    stack.className = 'layout-' + layoutMode;
+    if (layoutMode === 'single') {
+      stack.style.gridTemplateColumns = '';
+      stack.style.gridTemplateRows = '';
+    } else {
+      stack.style.gridTemplateColumns = gridColumnRatio + 'fr ' + (1 - gridColumnRatio) + 'fr';
+      stack.style.gridTemplateRows = layoutMode === 'four'
+        ? gridRowRatio + 'fr ' + (1 - gridRowRatio) + 'fr'
+        : '';
+    }
+    applyLayoutVisibility();
+    requestAnimationFrame(function () {
+      fitVisibleSessions();
+      for (const sessionId of visibleSessionIds()) scrollToBottom(sessions.get(sessionId));
+    });
   }
 
   function currentCommandLine(term) {
@@ -171,6 +222,7 @@
 
     const record = { term: term, fit: fit, search: search, wrapper: wrapper, title: '' };
     sessions.set(id, record);
+    applyLayoutVisibility();
     search.onDidChangeResults(function (result) {
       if (searchVisible && activeId === id) updateSearchCount(result);
     });
@@ -322,6 +374,7 @@
       searchSessionId = id;
     }
     activeId = id;
+    applyLayoutVisibility();
     for (const [sessionId, record] of sessions) {
       record.wrapper.classList.toggle('active', sessionId === id);
     }
@@ -339,11 +392,7 @@
   }
 
   function fitActive() {
-    if (!activeId) return;
-    const record = sessions.get(activeId);
-    if (!record) return;
-    try { record.fit.fit(); } catch (_) { }
-    scrollToBottom(record);
+    fitVisibleSessions();
   }
 
   function scrollToBottom(record) {
@@ -397,10 +446,13 @@
     try { record.term.dispose(); } catch (_) { }
     record.wrapper.remove();
     sessions.delete(id);
+    visibleIds = visibleIds.filter(function (sessionId) { return sessionId !== id; });
     if (activeId === id) {
       activeId = sessions.size ? sessions.keys().next().value : null;
       if (activeId) activate(activeId);
       else closeSearch(false);
+    } else {
+      applyLayoutVisibility();
     }
   }
 
@@ -528,6 +580,52 @@
     if (!event.target.closest('#context-menu')) hideMenu();
   });
 
+  document.addEventListener('mousedown', function (event) {
+    if (event.button !== 0) return;
+    const wrapper = event.target.closest('.term-wrap');
+    if (wrapper && wrapper.dataset.sessionId) {
+      send({ type: 'focusSession', sessionId: wrapper.dataset.sessionId });
+    }
+  }, true);
+
+  stack.addEventListener('pointerdown', function (event) {
+    if (layoutMode === 'single' || event.button !== 0 || event.target !== stack) return;
+    const rect = stack.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width;
+    const y = (event.clientY - rect.top) / rect.height;
+    const resizingColumn = Math.abs(x - gridColumnRatio) < 0.012;
+    const resizingRow = layoutMode === 'four' && Math.abs(y - gridRowRatio) < 0.02;
+    if (!resizingColumn && !resizingRow) return;
+
+    event.preventDefault();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startColumnRatio = gridColumnRatio;
+    const startRowRatio = gridRowRatio;
+    function onMove(moveEvent) {
+      if (resizingColumn) {
+        gridColumnRatio = Math.min(0.8, Math.max(0.2,
+          startColumnRatio + (moveEvent.clientX - startX) / rect.width));
+      }
+      if (resizingRow) {
+        gridRowRatio = Math.min(0.8, Math.max(0.2,
+          startRowRatio + (moveEvent.clientY - startY) / rect.height));
+      }
+      stack.style.gridTemplateColumns = gridColumnRatio + 'fr ' + (1 - gridColumnRatio) + 'fr';
+      if (layoutMode === 'four')
+        stack.style.gridTemplateRows = gridRowRatio + 'fr ' + (1 - gridRowRatio) + 'fr';
+      fitVisibleSessions();
+    }
+    function onUp() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      document.body.style.cursor = '';
+    }
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    document.body.style.cursor = resizingColumn ? 'col-resize' : 'row-resize';
+  });
+
   window.addEventListener('blur', hideMenu);
   window.addEventListener('resize', fitActive);
 
@@ -640,6 +738,9 @@
         break;
       case 'activate':
         activate(message.sessionId);
+        break;
+      case 'layout':
+        setLayout(message.mode, message.sessionIds);
         break;
       case 'write':
         writeSession(message.sessionId, message.data);

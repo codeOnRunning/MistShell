@@ -27,8 +27,8 @@ SwapFree: 1048576 kB
 @@HOST
 mistshell-test
 @@TOP
-  821 nginx 4.2 1.1
-  921 node 2.1 3.4
+  821 4.2 1.1 12345 nginx: worker process
+  921 2.1 3.4 2048 node
 """;
 
     [Fact]
@@ -42,7 +42,8 @@ mistshell-test
         Assert.Equal("mistshell-test", metrics.HostName);
         Assert.Equal(TimeSpan.FromHours(24), metrics.Uptime);
         Assert.Equal(2, metrics.TopProcesses.Count);
-        Assert.Equal("nginx", metrics.TopProcesses[0].Name);
+        Assert.Equal("nginx: worker process", metrics.TopProcesses[0].Name);
+        Assert.Equal(12345L * 1024, metrics.TopProcesses[0].MemoryBytes);
     }
 
     [Fact]
@@ -51,5 +52,37 @@ mistshell-test
         var metrics = new SystemMonitor().Parse("", DateTime.UtcNow);
         Assert.Equal(0, metrics.CpuPercent);
         Assert.Empty(metrics.TopProcesses);
+    }
+
+    [Fact]
+    public void MonitorViewModelAppliesTopCountAndMemoryDisplayMode()
+    {
+        var metrics = new SystemMonitor().Parse(Fixture, DateTime.UtcNow);
+        for (var i = 0; i < 5; i++)
+        {
+            metrics.TopProcesses.Add(new Models.ProcessMetric
+            {
+                Pid = 1000 + i,
+                Name = "worker-" + i,
+                CpuPercent = 1,
+                MemoryPercent = 0.5,
+                MemoryBytes = 1024 * 1024
+            });
+        }
+
+        using var viewModel = new MistShell.ViewModels.MonitorViewModel();
+        viewModel.Apply(metrics);
+
+        Assert.Equal(7, viewModel.TopProcesses.Count);
+        Assert.Equal("进程占用 Top 10", viewModel.TopProcessTitle);
+
+        viewModel.TopProcessCount = 5;
+        Assert.Equal(5, viewModel.TopProcesses.Count);
+        Assert.Equal("进程占用 Top 5", viewModel.TopProcessTitle);
+
+        viewModel.MemoryAsPercent = false;
+        Assert.DoesNotContain("%", viewModel.MemoryText);
+        Assert.Contains("GB", viewModel.MemoryDetail);
+        Assert.Equal("12.1 MB", viewModel.TopProcesses[0].MemoryText);
     }
 }

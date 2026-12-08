@@ -14,9 +14,13 @@ public sealed class AppSettings
     public int ScrollbackLines { get; set; } = 3000;
     public bool LowMemoryMode { get; set; } = true;
     public double SidebarWidth { get; set; } = 270;
+    public bool SidebarCollapsed { get; set; }
     public double DockWidth { get; set; } = 360;
     public bool DockOpen { get; set; } = true;
     public int DockTab { get; set; } = 0;
+    public int MonitorTopProcessCount { get; set; } = 10;
+    public bool MonitorMemoryAsPercent { get; set; } = true;
+    public int TerminalLayout { get; set; } = 0;
     public double WindowWidth { get; set; } = 1440;
     public double WindowHeight { get; set; } = 900;
     public double? WindowLeft { get; set; }

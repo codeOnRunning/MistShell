@@ -89,7 +89,7 @@ public sealed class SessionViewModel : ObservableObject, IDisposable
         backend.DataReceived += OnDataReceived;
         backend.Disconnected += OnBackendDisconnected;
         Sftp.Attach(backend);
-        Monitor.Attach(backend, _settings.LowMemoryMode);
+        Monitor.Attach(backend, _settings);
         return backend;
     }
 

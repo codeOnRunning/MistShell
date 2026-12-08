@@ -50,6 +50,7 @@ public partial class TerminalHost : UserControl, IDisposable
     public event Action<string, string>? CwdChanged;
     public event Action<string, string>? CommandLineSubmitted;
     public event Action<int>? FontSizeChanged;
+    public event Action<string>? SessionFocused;
 
     public Task EnsureInitializedAsync()
     {
@@ -187,6 +188,10 @@ public partial class TerminalHost : UserControl, IDisposable
                         FontSizeChanged?.Invoke((int)Math.Round(size));
                     }
                     break;
+                case "focusSession":
+                    if (root.TryGetProperty("sessionId", out var focusElement))
+                        SessionFocused?.Invoke(focusElement.GetString() ?? "");
+                    break;
             }
         }
         catch (Exception ex)
@@ -226,6 +231,21 @@ public partial class TerminalHost : UserControl, IDisposable
     public void ActivateSession(string sessionId)
     {
         SendRaw(new { type = "activate", sessionId });
+    }
+
+    /// <summary>
+    /// Shows the requested sessions in a 1-, 2- or 4-pane grid inside the terminal surface.
+    /// An empty id leaves the corresponding pane blank.
+    /// </summary>
+    public void SetLayout(int columns, int rows, IReadOnlyList<string> sessionIds)
+    {
+        var mode = columns * rows <= 1 ? "single" : rows >= 2 ? "four" : "two";
+        SendRaw(new
+        {
+            type = "layout",
+            mode,
+            sessionIds = sessionIds.Where(id => !string.IsNullOrWhiteSpace(id)).ToArray()
+        });
     }
 
     public void CloseSession(string sessionId)

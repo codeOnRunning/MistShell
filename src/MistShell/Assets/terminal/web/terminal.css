@@ -41,6 +41,27 @@ html, body {
   position: absolute;
   inset: 0;
   background: var(--term-bg);
+  display: grid;
+}
+
+#terminal-stack.layout-single {
+  display: block;
+}
+
+#terminal-stack.layout-two {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr;
+}
+
+#terminal-stack.layout-four {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
+#terminal-stack.layout-two,
+#terminal-stack.layout-four {
+  gap: 6px;
+  background: var(--menu-border);
 }
 
 .term-wrap {
@@ -51,7 +72,23 @@ html, body {
   background: var(--term-bg);
 }
 
+#terminal-stack.layout-two .term-wrap,
+#terminal-stack.layout-four .term-wrap {
+  position: relative;
+  inset: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 5px 5px 3px 7px;
+}
+
 .term-wrap.active { display: block; }
+.term-wrap.visible { display: block; }
+
+#terminal-stack.layout-two .term-wrap.active,
+#terminal-stack.layout-four .term-wrap.active {
+  outline: 1px solid var(--menu-border);
+  outline-offset: -2px;
+}
 
 .term-wrap .xterm {
   width: 100%;

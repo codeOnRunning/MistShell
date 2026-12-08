@@ -42,6 +42,10 @@ public partial class MainWindow : Window
     private bool _sessionTabDragActive;
     private readonly DispatcherTimer _sessionTabAutoScrollTimer = new() { Interval = TimeSpan.FromMilliseconds(55) };
     private int _sessionTabAutoScrollDirection;
+    private GridLength _lastSidebarWidth = new(270);
+    private int _terminalLayout;
+    private readonly List<string> _paneSessionIds = new();
+    private int _activePaneIndex;
 
     public MainWindow()
     {
@@ -50,6 +54,7 @@ public partial class MainWindow : Window
         DataContext = _viewModel;
         _viewModel.HostKeyVerifier = VerifyHostKey;
         _viewModel.ActiveSessionChanged += OnActiveSessionChanged;
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.DockTabChanged += ignored => { _ = UpdateMonitorVisibilityAsync(); };
         _viewModel.ThemeChanged += OnThemeChanged;
         _viewModel.DataReceived += OnSessionDataReceived;
@@ -61,6 +66,7 @@ public partial class MainWindow : Window
         TerminalView.CwdChanged += OnTerminalCwdChanged;
         TerminalView.CommandLineSubmitted += OnTerminalCommandLine;
         TerminalView.FontSizeChanged += OnTerminalFontSizeChanged;
+        TerminalView.SessionFocused += OnTerminalSessionFocused;
         _fontSaveTimer.Tick += (_, _) =>
         {
             _fontSaveTimer.Stop();
@@ -84,8 +90,39 @@ public partial class MainWindow : Window
             _viewModel.Settings.TerminalForegroundColor);
         UpdateThemeButton();
         RestoreWindowBounds();
-        SidebarColumn.Width = new GridLength(Math.Clamp(_viewModel.Settings.SidebarWidth, 225, 460));
+        _terminalLayout = Math.Clamp(_viewModel.Settings.TerminalLayout, 0, 2);
+        UpdateLayoutMenuChecks();
+        _lastSidebarWidth = new GridLength(Math.Clamp(_viewModel.Settings.SidebarWidth, 225, 460));
+        SidebarColumn.Width = _lastSidebarWidth;
+        ApplySidebarVisibility();
         ApplyDockVisibility();
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.IsSidebarCollapsed))
+            ApplySidebarVisibility();
+    }
+
+    private void ApplySidebarVisibility()
+    {
+        var collapsed = _viewModel.IsSidebarCollapsed;
+        if (collapsed)
+        {
+            if (SidebarColumn.Width.Value > 0)
+                _lastSidebarWidth = new GridLength(SidebarColumn.Width.Value);
+            _viewModel.Settings.SidebarWidth = _lastSidebarWidth.Value;
+            SidebarColumn.MinWidth = 0;
+            SidebarColumn.Width = new GridLength(0);
+            SidebarSplitterColumn.Width = new GridLength(0);
+            SidebarSplitter.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        SidebarColumn.MinWidth = 225;
+        SidebarColumn.Width = new GridLength(Math.Clamp(_lastSidebarWidth.Value, 225, 460));
+        SidebarSplitterColumn.Width = new GridLength(5);
+        SidebarSplitter.Visibility = Visibility.Visible;
     }
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -286,11 +323,127 @@ public partial class MainWindow : Window
             return;
         }
 
-        TerminalView.ActivateSession(session.Id);
+        ActivateSessionInLayout(session);
         _viewModel.SetStatus(session.IsConnected ? $"已连接 {session.DisplayTitle}" : session.StatusDetail);
         _ = UpdateMonitorVisibilityAsync();
         if (_viewModel.IsDockOpen && _viewModel.DockIndex == 0 && session.IsConnected && !session.Sftp.IsConnected)
             _ = LoadSftpAsync(session);
+    }
+
+    private void ActivateSessionInLayout(SessionViewModel session)
+    {
+        if (_terminalLayout <= 0 || _paneSessionIds.Count <= 1)
+        {
+            TerminalView.ActivateSession(session.Id);
+            return;
+        }
+
+        var paneIndex = _paneSessionIds.IndexOf(session.Id);
+        if (paneIndex >= 0)
+        {
+            _activePaneIndex = paneIndex;
+            TerminalView.ActivateSession(session.Id);
+            return;
+        }
+
+        _activePaneIndex = Math.Clamp(_activePaneIndex, 0, _paneSessionIds.Count - 1);
+        _paneSessionIds[_activePaneIndex] = session.Id;
+        ApplyTerminalLayout();
+        TerminalView.ActivateSession(session.Id);
+    }
+
+    private int GetEffectivePaneCapacity()
+    {
+        if (_terminalLayout <= 0) return 1;
+        var available = _viewModel.Sessions.Count;
+        if (available < 2) return 1;
+        return _terminalLayout == 1 ? 2 : 4;
+    }
+
+    private void RebuildPaneSessions(bool reset)
+    {
+        var capacity = GetEffectivePaneCapacity();
+        if (capacity <= 1)
+        {
+            _paneSessionIds.Clear();
+            _activePaneIndex = 0;
+            ApplyTerminalLayout();
+            return;
+        }
+
+        var sessions = _viewModel.Sessions.ToList();
+        if (reset) _paneSessionIds.Clear();
+        _paneSessionIds.RemoveAll(id => sessions.All(session => session.Id != id));
+        while (_paneSessionIds.Count < capacity) _paneSessionIds.Add("");
+        if (_paneSessionIds.Count > capacity)
+            _paneSessionIds.RemoveRange(capacity, _paneSessionIds.Count - capacity);
+
+        var preferred = new List<SessionViewModel>();
+        if (_viewModel.SelectedSession is { } selected) preferred.Add(selected);
+        preferred.AddRange(sessions.Where(session => !preferred.Contains(session)));
+        foreach (var candidate in preferred)
+        {
+            if (_paneSessionIds.Contains(candidate.Id)) continue;
+            var emptyIndex = _paneSessionIds.IndexOf("");
+            if (emptyIndex < 0) break;
+            _paneSessionIds[emptyIndex] = candidate.Id;
+        }
+
+        var activeIndex = _viewModel.SelectedSession is { } activeSession
+            ? _paneSessionIds.IndexOf(activeSession.Id)
+            : -1;
+        _activePaneIndex = activeIndex >= 0
+            ? activeIndex
+            : Math.Clamp(_activePaneIndex, 0, capacity - 1);
+        ApplyTerminalLayout();
+    }
+
+    private void ApplyTerminalLayout()
+    {
+        var capacity = _paneSessionIds.Count;
+        var columns = capacity >= 2 ? 2 : 1;
+        var rows = capacity >= 4 ? 2 : 1;
+        TerminalView.SetLayout(columns, rows, _paneSessionIds);
+        if (_viewModel.SelectedSession is { } selected &&
+            (capacity <= 1 || _paneSessionIds.Contains(selected.Id)))
+            TerminalView.ActivateSession(selected.Id);
+    }
+
+    private void SetTerminalLayout(int layout)
+    {
+        _terminalLayout = Math.Clamp(layout, 0, 2);
+        _viewModel.Settings.TerminalLayout = _terminalLayout;
+        _viewModel.SaveSettings();
+        _activePaneIndex = 0;
+        RebuildPaneSessions(true);
+        UpdateLayoutMenuChecks();
+    }
+
+    private void UpdateLayoutMenuChecks()
+    {
+        LayoutSingleMenuItem.IsChecked = _terminalLayout == 0;
+        LayoutTwoMenuItem.IsChecked = _terminalLayout == 1;
+        LayoutFourMenuItem.IsChecked = _terminalLayout == 2;
+    }
+
+    private void LayoutButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.ContextMenu is not { } menu) return;
+        menu.PlacementTarget = button;
+        menu.IsOpen = true;
+    }
+
+    private void TerminalLayout_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string tag } || !int.TryParse(tag, out var layout)) return;
+        SetTerminalLayout(layout);
+    }
+
+    private void OnTerminalSessionFocused(string sessionId)
+    {
+        var session = _viewModel.Sessions.FirstOrDefault(item => item.Id == sessionId);
+        if (session is null || ReferenceEquals(session, _viewModel.SelectedSession)) return;
+        _viewModel.SelectedSession = session;
     }
 
     private async Task UpdateMonitorVisibilityAsync()
@@ -362,6 +515,7 @@ public partial class MainWindow : Window
 
         _viewModel.IsBusy = true;
         var session = _viewModel.CreateSession(profile);
+        if (_terminalLayout > 0) RebuildPaneSessions(false);
         try
         {
             var (cols, rows) = await TerminalView.CreateSessionAsync(session.Id);
@@ -719,6 +873,7 @@ public partial class MainWindow : Window
         _closingSessions.Add(session.Id);
         TerminalView.CloseSession(session.Id);
         _viewModel.RemoveSession(session);
+        if (_terminalLayout > 0) RebuildPaneSessions(false);
         if (_viewModel.Sessions.Count == 0) _viewModel.SetStatus("就绪");
     }
 
@@ -962,7 +1117,10 @@ public partial class MainWindow : Window
         _viewModel.Settings.ScrollbackLines = dialog.SelectedScrollback;
         _viewModel.Settings.LowMemoryMode = dialog.SelectedLowMemory;
         _viewModel.Settings.FollowTerminalDirectory = dialog.SelectedFollowDirectory;
+        _viewModel.Settings.MonitorTopProcessCount = dialog.SelectedMonitorTopProcessCount;
+        _viewModel.Settings.MonitorMemoryAsPercent = dialog.SelectedMonitorMemoryAsPercent;
         _viewModel.Settings.TerminalForegroundColor = dialog.SelectedForeground;
+        foreach (var session in _viewModel.Sessions) session.Monitor.Configure(_viewModel.Settings);
         _viewModel.SetTheme(dialog.SelectedTheme);
         TerminalView.SetTheme(ThemeManager.Current, dialog.SelectedForeground);
         TerminalView.SetFontFamily(dialog.SelectedFontFamily);
@@ -1510,6 +1668,14 @@ public partial class MainWindow : Window
     private void ClearTransfers_Click(object sender, RoutedEventArgs e)
     {
         _viewModel.SelectedSession?.Sftp.ClearFinishedTransfers();
+    }
+
+    private void ToggleMonitorMemory_Click(object sender, RoutedEventArgs e)
+    {
+        var value = !_viewModel.Settings.MonitorMemoryAsPercent;
+        _viewModel.Settings.MonitorMemoryAsPercent = value;
+        foreach (var session in _viewModel.Sessions) session.Monitor.MemoryAsPercent = value;
+        _viewModel.SaveSettings();
     }
 
     private async void MonitorRefresh_Click(object sender, RoutedEventArgs e)

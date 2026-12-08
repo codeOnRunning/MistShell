@@ -140,8 +140,8 @@ function handleShell(stream) {
       return;
     }
     if (line.startsWith('ps')) {
-      stream.write('  PID COMMAND         %CPU %MEM\r\n');
-      stream.write('  821 nginx           4.2  1.1\r\n  921 node            2.1  3.4\r\n  311 sshd            0.2  0.2\r\n');
+      stream.write('  PID %CPU %MEM RSS COMMAND\r\n');
+      stream.write('  821 4.2 1.1 12345 nginx: worker process\r\n  921 2.1 3.4 2048 node\r\n  311 0.2 0.2 512 sshd\r\n');
       return;
     }
     if (line === 'top' || line.startsWith('top ')) {
@@ -194,7 +194,7 @@ function handleShell(stream) {
         '@@DISK\r\n/dev/sda1 104857600 52428800 52428800 50% /\r\n' +
         '@@NET\r\n  eth0: 123456789 1000 0 0 0 0 0 0 98765432 900 0 0 0 0 0 0\r\n' +
         '@@HOST\r\nmistshell-test\r\n' +
-        '@@TOP\r\n  821 nginx 4.2 1.1\r\n  921 node 2.1 3.4\r\n  311 sshd 0.2 0.2\r\n'
+        '@@TOP\r\n  821 4.2 1.1 12345 nginx: worker process\r\n  921 2.1 3.4 2048 node\r\n  311 0.2 0.2 512 sshd\r\n'
       );
       return;
     }
@@ -232,7 +232,7 @@ new Server({ hostKeys: [fs.readFileSync(hostKeyPath)] }, (client) => {
             '@@DISK\r\n/dev/sda1 104857600 52428800 52428800 50% /\r\n' +
             '@@NET\r\n  eth0: 123456789 1000 0 0 0 0 0 0 98765432 900 0 0 0 0 0 0\r\n' +
             '@@HOST\r\nmistshell-test\r\n' +
-            '@@TOP\r\n  821 nginx 4.2 1.1\r\n  921 node 2.1 3.4\r\n  311 sshd 0.2 0.2\r\n';
+            '@@TOP\r\n  821 4.2 1.1 12345 nginx: worker process\r\n  921 2.1 3.4 2048 node\r\n  311 0.2 0.2 512 sshd\r\n';
         } else if (info.command.trim() !== 'true') {
           output = 'exec: ' + info.command + '\r\n';
         }

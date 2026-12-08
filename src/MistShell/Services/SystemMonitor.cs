@@ -18,7 +18,7 @@ echo "@@MEM"; cat /proc/meminfo 2>/dev/null
 echo "@@DISK"; df -Pk / 2>/dev/null | tail -n 1
 echo "@@NET"; cat /proc/net/dev 2>/dev/null
 echo "@@HOST"; hostname 2>/dev/null
-echo "@@TOP"; ps -eo pid=,comm=,pcpu=,pmem= --sort=-pcpu 2>/dev/null | head -n 11
+echo "@@TOP"; ps -ww -eo pid=,pcpu=,pmem=,rss=,args= --sort=-pcpu 2>/dev/null | head -n 51
 '
 """;
         var result = await session.RunCommandAsync(command, TimeSpan.FromSeconds(15), cancellationToken);
@@ -103,16 +103,18 @@ echo "@@TOP"; ps -eo pid=,comm=,pcpu=,pmem= --sort=-pcpu 2>/dev/null | head -n 1
             foreach (var line in top)
             {
                 var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length < 4) continue;
+                if (parts.Length < 5) continue;
                 if (!int.TryParse(parts[0], out var pid)) continue;
+                if (!long.TryParse(parts[3], out var rssKb)) rssKb = 0;
                 metrics.TopProcesses.Add(new ProcessMetric
                 {
                     Pid = pid,
-                    Name = string.Join(' ', parts.Skip(1).Take(parts.Length - 3)),
-                    CpuPercent = ParseDouble(parts[^2]),
-                    MemoryPercent = ParseDouble(parts[^1])
+                    Name = string.Join(' ', parts.Skip(4)),
+                    CpuPercent = ParseDouble(parts[1]),
+                    MemoryPercent = ParseDouble(parts[2]),
+                    MemoryBytes = rssKb * 1024
                 });
-                if (metrics.TopProcesses.Count >= 10) break;
+                if (metrics.TopProcesses.Count >= 50) break;
             }
         }
 

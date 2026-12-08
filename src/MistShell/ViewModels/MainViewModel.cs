@@ -20,6 +20,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _memoryText = "内存 —";
     private string _quickCommand = "";
     private bool _isDockOpen;
+    private bool _isSidebarCollapsed;
     private int _dockIndex;
     private string _themeDisplayName = "雾纸";
     private bool _isBusy;
@@ -52,6 +53,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         };
 
         _isDockOpen = Settings.DockOpen;
+        _isSidebarCollapsed = Settings.SidebarCollapsed;
         _dockIndex = Math.Clamp(Settings.DockTab, 0, 2);
         _themeDisplayName = DisplayTheme(Settings.Theme);
         ThemeManager.Apply(ThemeManager.Resolve(Settings.Theme));
@@ -125,6 +127,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             if (!SetProperty(ref _isDockOpen, value)) return;
             Settings.DockOpen = value;
+            SaveSettings();
+        }
+    }
+
+    public bool IsSidebarCollapsed
+    {
+        get => _isSidebarCollapsed;
+        set
+        {
+            if (!SetProperty(ref _isSidebarCollapsed, value)) return;
+            Settings.SidebarCollapsed = value;
             SaveSettings();
         }
     }

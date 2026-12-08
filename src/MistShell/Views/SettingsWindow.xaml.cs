@@ -43,6 +43,9 @@ public partial class SettingsWindow : Window
         ScrollbackBox.Text = settings.ScrollbackLines.ToString();
         LowMemoryCheck.IsChecked = settings.LowMemoryMode;
         FollowDirectoryCheck.IsChecked = settings.FollowTerminalDirectory;
+        SelectMonitorTop(settings.MonitorTopProcessCount);
+        MemoryPercentRadio.IsChecked = settings.MonitorMemoryAsPercent;
+        MemoryBytesRadio.IsChecked = !settings.MonitorMemoryAsPercent;
         DataPathText.Text = AppPaths.Root;
         BuildFontChoices();
         SelectLineHeight(settings.TerminalLineHeight);
@@ -57,6 +60,15 @@ public partial class SettingsWindow : Window
     public int SelectedScrollback { get; private set; } = 3000;
     public bool SelectedLowMemory { get; private set; }
     public bool SelectedFollowDirectory { get; private set; } = true;
+    public int SelectedMonitorTopProcessCount { get; private set; } = 10;
+    public bool SelectedMonitorMemoryAsPercent { get; private set; } = true;
+
+    private void SelectMonitorTop(int count)
+    {
+        var match = MonitorTopCombo.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => string.Equals(item.Tag?.ToString(), count.ToString(), StringComparison.Ordinal));
+        MonitorTopCombo.SelectedItem = match ?? MonitorTopCombo.Items[1];
+    }
 
     private void BuildThemeChoices(string selectedKey)
     {
@@ -283,6 +295,11 @@ public partial class SettingsWindow : Window
         SelectedScrollback = scrollback;
         SelectedLowMemory = LowMemoryCheck.IsChecked == true;
         SelectedFollowDirectory = FollowDirectoryCheck.IsChecked == true;
+        SelectedMonitorTopProcessCount =
+            MonitorTopCombo.SelectedItem is ComboBoxItem { Tag: string tag } && int.TryParse(tag, out var topCount)
+                ? topCount
+                : 10;
+        SelectedMonitorMemoryAsPercent = MemoryPercentRadio.IsChecked == true;
         if (LineCompactRadio.IsChecked == true) SelectedLineHeight = 1.1;
         else if (LineRelaxedRadio.IsChecked == true) SelectedLineHeight = 1.45;
         else SelectedLineHeight = 1.25;
