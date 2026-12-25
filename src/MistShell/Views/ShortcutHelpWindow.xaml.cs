@@ -25,7 +25,7 @@ public partial class ShortcutHelpWindow : Window
         Add("Enter", "快捷命令栏发送；连接列表聚焦时连接");
         Add("↑ / ↓", "快捷命令历史");
         Add("鼠标右键", "打开复制、粘贴、全选、清屏菜单");
-        Add("双击文件 / 目录", "下载文件 / 进入目录");
+        Add("双击文件 / 目录", "打开远程编辑器 / 进入目录");
     }
 
     private void Add(string key, string description)
